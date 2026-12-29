@@ -59,6 +59,10 @@ internal static class MenuTests
         var key = Control<PasswordBox>("ApiKey");
         Open(true);
         Capture("menu-dark");
+        double initialHeight = ((FrameworkElement)menu.Window.Content).DesiredSize.Height;
+        var oldButton = rows.Children[0];
+        menu.Receive(new Frame {op="list", editable=true, rows=demo});
+        Check(ReferenceEquals(oldButton, rows.Children[0]), "Keep focus on identical refresh");
         Check(rows.Children.Count == 3, "All providers");
         Check((string)((Button)rows.Children[0]).Tag == "active", "Active marker");
         ((Button)rows.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -66,6 +70,7 @@ internal static class MenuTests
         query.Text = "ROUTER .org";
         Check(rows.Children.Count == 1, "Search name and domain");
         Capture("menu-search");
+        Check(((FrameworkElement)menu.Window.Content).DesiredSize.Height == initialHeight, "Stable search position");
         ((Button)rows.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(last.Contains("choose") && last.Contains("agentrouter"), "Selected id");
         menu.Receive(new Frame {op="done"});
@@ -74,6 +79,7 @@ internal static class MenuTests
         query.Text = "missing";
         Check(rows.Children.Count == 0 && Control<TextBlock>("Empty").Visibility == Visibility.Visible, "Empty result");
         Capture("menu-empty");
+        Check(((FrameworkElement)menu.Window.Content).DesiredSize.Height == initialHeight, "Stable no results");
         Click("Clear");
         Check(rows.Children.Count == 3, "Clear search");
         query.Text = "xing";
@@ -81,6 +87,8 @@ internal static class MenuTests
         Check(last.Contains("refresh"), "Refresh event");
         menu.Receive(new Frame {op="refreshed", editable=true, rows=demo, message="Список обновлён"});
         Check(rows.Children.Count == 1 && query.Text == "xing", "Keep filter on reload");
+        Capture("menu-reloaded");
+        Check(((FrameworkElement)menu.Window.Content).DesiredSize.Height == initialHeight, "Stable refresh");
         Click("Add");
         Check(menu.InForm, "Open form");
         Capture("form-dark");

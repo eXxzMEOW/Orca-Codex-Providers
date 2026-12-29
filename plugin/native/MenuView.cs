@@ -71,8 +71,12 @@ internal sealed partial class MenuView
     private void Message(string text, bool error = false)
     {
         clearMessage.Stop();
-        Notice.Text = text ?? "";
-        Show(Notice, !String.IsNullOrEmpty(text));
+        var subtitle = Get<TextBlock>("Subtitle");
+        bool summary = !String.IsNullOrEmpty(text) && !error && !InForm;
+        subtitle.Text = summary ? text : "Для новых чатов";
+        subtitle.Foreground = Ink(summary ? "Accent" : "Muted");
+        Notice.Text = summary ? "" : text ?? "";
+        Show(Notice, !String.IsNullOrEmpty(Notice.Text));
         Notice.Foreground = Ink(error ? "Problem" : "Accent");
         if (!error && !String.IsNullOrEmpty(text)) clearMessage.Start();
     }
@@ -117,10 +121,16 @@ internal sealed partial class MenuView
             all = new ProviderRow[0]; ready = false; editable = false;
             Form(frame.form);
         }
+        // A fresh list follows the cached one on every open. Do not replace a
+        // button between mouse down and mouse up when the data is identical.
+        bool redraw = frame.op == "open";
         if (frame.rows != null) {
+            redraw |= !ready || editable != frame.editable || all.Length != frame.rows.Length ||
+                all.Where((p,i) => p.id != frame.rows[i].id || p.name != frame.rows[i].name ||
+                    p.detail != frame.rows[i].detail || p.active != frame.rows[i].active || p.blocked != frame.rows[i].blocked).Any();
             all = frame.rows; editable = frame.editable; ready = true;
         }
-        if (frame.rows != null || frame.op == "open") RenderRows();
+        if (redraw) RenderRows();
         if (frame.op == "list" || frame.op == "open") return;
         Busy(false);
         switch (frame.op)

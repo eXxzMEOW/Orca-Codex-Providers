@@ -52,13 +52,15 @@ function startMenu(onInput, onExit) {
 
 export function createController(orca, { run = withCodex, save = storeKey, launch = startMenu, file = config } = {}) {
   let state, menu, debounce, watch, dismissed = 0, visible = false, alive = true;
-  let queue = Promise.resolve();
+  let queue = Promise.resolve(), viewId = 0;
   const publish = async (failed = false) => {
     if (!alive) return;
     await orca.host.call('statusBar.update', statusItem(state, failed)).catch(() => {});
   };
   function request(op = 'list', input, recipient = menu) {
     const displayed = op === 'choose' ? state?.rows.find(p => p.id === input.id) : undefined;
+    const origin = viewId;
+    const sameView = () => menu === recipient && origin === viewId;
     const task = async () => {
       if (!alive) return;
       try {
@@ -71,13 +73,13 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
         const response = result.selected ? 'done' : op === 'add' ? 'added' : op === 'refresh' ? 'refreshed' : 'list';
         const message = result.selectFailed ? 'Провайдер добавлен. Выберите его в списке.' :
           op === 'add' ? 'Провайдер добавлен' : op === 'refresh' ? 'Список обновлён' : '';
-        if (menu && visible) menu.send({ ...menuState(state), op: menu === recipient ? response : 'list', message });
+        if (menu && visible) menu.send({ ...menuState(state), op: sameView() ? response : 'list', message: sameView() ? message : '' });
         await publish();
         return op === 'choose' ? 'Новые чаты Codex · ' + state.current.name : 'Провайдеры Codex · ' + state.rows.length;
       } catch (error) {
         const message = describe(error);
         const badInput = inputErrors.has(error?.message);
-        if (alive && menu && visible && recipient === menu) menu.send({op:'error', message, code:badInput ? error.message : ''});
+        if (alive && menu && visible && sameView()) menu.send({op:'error', message, code:badInput ? error.message : ''});
         if (alive && !badInput) {
           if (op === 'choose' || op === 'add') {
             try {
@@ -104,8 +106,12 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
           if (!alive || menu !== instance) return;
           if (input.op === 'dismissed') { visible = false; dismissed = Date.now(); return; }
           if (!visible) return;
-          if (input.op === 'refresh' || input.op === 'add' ||
-            (input.op === 'choose' && state?.rows.some(p => p.id === input.id))) void request(input.op, input, instance);
+          if (input.op === 'choose' && !state?.rows.some(p => p.id === input.id)) {
+            instance.send({op:'error',message:describe(Error('changed'))});
+            void request();
+            return;
+          }
+          if (['refresh','add','choose'].includes(input.op)) void request(input.op, input, instance);
         }, failed => {
           if (menu !== instance) return;
           menu = undefined;
@@ -118,6 +124,7 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
       }
       if (visible && !form) { menu.send({op:'hide'}); return; }
       visible = true;
+      viewId++;
       menu.send({op:'open', form, ...(state ? menuState(state) : {})});
       void request();
     } catch { return describe(Error('menu')); }

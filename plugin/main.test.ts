@@ -198,6 +198,22 @@ test('One button, one menu, refresh discovers external changes and actions are s
   assert.equal(h.closed(),1);
 });
 
+test('A delayed selection cannot dismiss a new form and stale clicks allow a retry',async () => {
+  const h=harness();
+  await h.worker.start();
+  h.commands['choose-provider']();await h.worker.idle();
+  h.event({op:'choose',id:'missing'});
+  assert.equal(h.frames.at(-1).op,'error');
+  await h.worker.idle();
+  h.event({op:'choose',id:'agentrouter'});
+  h.event({op:'dismissed'});
+  h.commands['add-provider']();
+  await h.worker.idle();
+  assert.equal(h.frames.some(frame=>frame.op==='done'),false);
+  assert.equal(h.statuses.at(-1).text,'AgentRouter  ▾');
+  h.worker.dispose();
+});
+
 test('A failed refresh is sanitized, retry recovers and disposal ignores late events',async () => {
   const h=harness();
   h.offline(true); await h.worker.start();

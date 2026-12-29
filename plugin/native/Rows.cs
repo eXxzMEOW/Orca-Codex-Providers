@@ -116,7 +116,9 @@ internal sealed partial class MenuView
             string text = Fold(row.name + " " + row.detail + " " + row.id);
             return terms.All(term => text.Contains(term));
         }).ToArray();
-        Scroller.Height = Math.Min(6, filtered.Length) * 48;
+        // The popup is bottom-aligned. Keep its search box under the pointer
+        // even when a keystroke reduces the list to one match or none.
+        Scroller.Height = Math.Max(1, Math.Min(6, all.Length)) * 48;
         Rows.Children.Clear();
         foreach (ProviderRow row in filtered) Rows.Children.Add(MakeRow(row));
         cursor = Array.FindIndex(filtered, p => p.id == previousId);
