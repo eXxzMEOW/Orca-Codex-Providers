@@ -2,41 +2,28 @@
   "manifestVersion": 2,
   "id": "codex-providers",
   "name": "Codex · Провайдеры",
-  "version": "1.0.0",
-  "description": "Выбор основного провайдера или AgentRouter для новых чатов Codex. Использует локальную настройку Codex для текущей учётной записи Windows.",
-  "engines": {
-    "orca": ">=1.4.300"
-  },
+  "version": "2.0.0",
+  "description": "Поиск, выбор и добавление провайдеров Codex в строке состояния. Выбор действует для новых чатов. Ключи новых подключений защищает Windows DPAPI.",
+  "engines": { "orca": ">=1.4.300" },
   "execution": "trusted-worker",
   "main": "main.mjs",
   "capabilities": [],
   "contributes": {
     "commands": [
-      {
-        "id": "use-primary",
-        "title": "Codex · Основной провайдер для новых чатов"
-      },
-      {
-        "id": "use-agentrouter",
-        "title": "Codex · AgentRouter для новых чатов"
-      }
+      { "id": "choose-provider", "title": "Codex · Выбрать провайдера…" },
+      { "id": "add-provider", "title": "Codex · Добавить провайдера…" },
+      { "id": "refresh-providers", "title": "Codex · Обновить список провайдеров" },
+      { "id": "use-primary", "title": "Codex · Xingchiapi для новых чатов" },
+      { "id": "use-agentrouter", "title": "Codex · AgentRouter для новых чатов" }
     ],
     "statusBarItems": [
       {
-        "id": "primary",
+        "id": "provider",
         "alignment": "left",
-        "text": "Codex · Основной",
+        "text": "Codex  ▾",
         "icon": "plug",
-        "tooltip": "Выбрать основной провайдер для новых чатов Codex и Orca",
-        "command": "use-primary"
-      },
-      {
-        "id": "router",
-        "alignment": "left",
-        "text": "AgentRouter",
-        "icon": "plug",
-        "tooltip": "Выбрать AgentRouter для новых чатов Codex и Orca",
-        "command": "use-agentrouter"
+        "tooltip": "Открыть список провайдеров Codex",
+        "command": "choose-provider"
       }
     ]
   }

@@ -1,117 +1,155 @@
-// Local only. Uses Codex's settings API, without reading keys, dialogs, projects or chat history.
-import {spawn} from 'node:child_process';
-import {createInterface} from 'node:readline';
-import {homedir} from 'node:os';
-import {join} from 'node:path';
-import {watchFile, unwatchFile} from 'node:fs';
+import { spawn } from 'node:child_process';
+import { watchFile, unwatchFile } from 'node:fs';
+import { dirname } from 'node:path';
+import { createInterface } from 'node:readline';
+import { addProvider, listProviders, menuState, selectProvider, statusItem } from './providers.mjs';
+import { config, environment, menuExe, storeKey, withCodex } from './runtime.mjs';
 
-const home = join(homedir(), '.codex');
-const config = join(home, 'config.toml');
-const exe = join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'),
-    'Microsoft', 'WinGet', 'Packages', 'OpenAI.Codex_Microsoft.Winget.Source_8wekyb3d8bbwe',
-    'codex-x86_64-pc-windows-msvc.exe');
-const choices = ['primary', 'router'];
-const label = {primary: 'Codex · Основной', router: 'AgentRouter'};
+const problems = new Map([
+  ['name', 'Укажите название до 64 символов без адреса или ключа.'],
+  ['duplicate', 'Такое название уже есть. Укажите другое.'],
+  ['url', 'Нужен HTTPS-адрес без пароля, параметров и фрагмента. HTTP доступен на localhost.'],
+  ['path', 'Укажите базовый URL без /responses и /chat/completions.'],
+  ['protection', 'Не удалось защитить ключ в Windows. Проверьте доступ к папке профиля.'],
+  ['locked', 'Codex запрещает менять провайдера по умолчанию.'],
+  ['changed', 'Провайдер изменился. Обновите список и проверьте адрес.'],
+  ['verification', 'Codex не подтвердил изменение. Обновите список.'],
+  ['rejected', 'Codex отклонил изменение. Проверьте настройки и повторите.'],
+  ['missing', 'Не найден Codex CLI. Проверьте установку Codex.'],
+  ['timeout', 'Codex не ответил вовремя. Обновите список.'],
+  ['menu', 'Не удалось открыть меню. Проверьте установку плагина Codex.']
+]);
+const describe = error => problems.get(error?.message) || 'Не удалось получить список Codex. Повторите обновление.';
+const inputErrors = new Set(['name','duplicate','url','path','protection']);
 
-export function selection(result) {
-    const data = result?.data || [];
-    const main = data.filter(x => x.id !== 'openai' && x.id !== 'agentrouter');
-    const router = data.find(x => x.id === 'agentrouter');
-    // Never guess if the provider set changes. The URL has to match the requested service.
-    if (main.length !== 1 || router?.baseUrl !== 'https://agentrouter.org/v1' || !main[0].id) throw Error('providers');
-    const ids = {primary: main[0].id, router: 'agentrouter'};
-    const active = choices.find(k => ids[k] === result.defaultProviderId);
-    if (!active) throw Error('default');
-    return {active, ids, editable: result.canChangeDefault === true};
+function startMenu(onInput, onExit) {
+  const child = spawn(menuExe, [], { cwd:dirname(menuExe), env:environment(), shell:false,
+    windowsHide:false, stdio:['pipe','pipe','ignore'] });
+  const lines = createInterface({input:child.stdout});
+  let ended = false;
+  function finish(failed) {
+    if (ended) return;
+    ended = true;
+    lines.close();
+    child.stdin.end();
+    onExit(failed);
+  }
+  for (const stream of [child, child.stdin, child.stdout, lines]) stream.on('error', () => finish(true));
+  child.once('close', code => finish(code !== 0));
+  lines.on('line', line => {
+    if (ended || line.length > 40000) return;
+    let message;
+    try { message = JSON.parse(line); } catch { return; }
+    if (message && typeof message.op === 'string') onInput(message);
+  });
+  return {
+    send(frame) {
+      if (!ended && child.stdin.writable) child.stdin.write(JSON.stringify(frame) + '\n');
+    },
+    close() { if (!ended) child.stdin.end(); }
+  };
 }
 
-export async function selectProvider(call, target) {
-    const before = selection(await call('modelProvider/list'));
-    if (target === undefined || target === before.active) return before.active;
-    if (!before.editable || !choices.includes(target)) throw Error('selection');
-    await call('modelProvider/default/set', {providerId: before.ids[target]});
-    const after = selection(await call('modelProvider/list'));
-    if (after.active !== target || after.ids[target] !== before.ids[target]) throw Error('verification');
-    return after.active;
-}
-
-async function codex(target) {
-    const env = {CODEX_HOME: home, RUST_LOG: 'off'};
-    for (const k of ['USERPROFILE','USERNAME','LOCALAPPDATA','APPDATA','TEMP','TMP','PATH','PATHEXT',
-        'SYSTEMROOT','WINDIR','COMSPEC','SYSTEMDRIVE','PROGRAMDATA','PROGRAMFILES','PROGRAMFILES(X86)',
-        'PROCESSOR_ARCHITECTURE','HOMEDRIVE','HOMEPATH','OS','NUMBER_OF_PROCESSORS']) {
-        if (process.env[k]) env[k] = process.env[k];
-    }
-    const child = spawn(exe,['app-server','--disable','plugins','--listen','stdio://'],{
-        cwd:home, env, shell:false, windowsHide:true, stdio:['pipe','pipe','ignore']
-    });
-    const lines = createInterface({input:child.stdout});
-    let waiting, id = 0, closed = false;
-    const stop = () => { closed = true; waiting?.reject(Error('Codex')); waiting = undefined; };
-    child.on('error',stop); child.once('exit',stop); child.stdin.on('error',stop);
-    child.stdout.on('error',stop); lines.on('error',stop);
-    const timer = setTimeout(() => { stop(); child.kill(); }, 12000);
-    lines.on('line', line => {
-        let reply;
-        try {reply = JSON.parse(line);} catch {return;}
-        if (!waiting || reply.id !== id || reply.method) return;
-        const p = waiting; waiting = undefined;
-        if (reply.error) p.reject(Error('Codex')); else p.resolve(reply.result);
-    });
-    const send = data => child.stdin.write(JSON.stringify(data) + '\n');
-    const call = (method,params={}) => new Promise((resolve,reject) => {
-        if (closed || waiting) return reject(Error('Codex'));
-        waiting = {resolve,reject}; send({id:++id,method,params});
-    });
-    try {
-        await call('initialize',{clientInfo:{name:'orca_codex_providers',version:'1.0.0'},capabilities:{experimentalApi:true}});
-        send({method:'initialized',params:{}});
-        return await selectProvider(call, target);
-    } finally {
-        clearTimeout(timer); child.stdin.end(); lines.close();
-        if (!closed) {
-            const cleanup = setTimeout(() => {if (!closed) child.kill();}, 2500);
-            cleanup.unref(); child.once('exit', () => clearTimeout(cleanup));
-        }
-    }
-}
-
-let dispose;
-export default async function activate(orca) {
-    let work = Promise.resolve();
-    let alive = true;
-    async function show(active) {
+export function createController(orca, { run = withCodex, save = storeKey, launch = startMenu, file = config } = {}) {
+  let state, menu, debounce, watch, dismissed = 0, visible = false, alive = true;
+  let queue = Promise.resolve();
+  const publish = async (failed = false) => {
+    if (!alive) return;
+    await orca.host.call('statusBar.update', statusItem(state, failed)).catch(() => {});
+  };
+  function request(op = 'list', input, recipient = menu) {
+    const displayed = op === 'choose' ? state?.rows.find(p => p.id === input.id) : undefined;
+    const task = async () => {
+      if (!alive) return;
+      try {
+        let result;
+        if (op === 'add') result = await run(call => addProvider(call, input, save));
+        else if (op === 'choose') result = { state:await run(call => selectProvider(call, input.id, displayed)), selected:true };
+        else result = { state:await run(listProviders) };
         if (!alive) return;
-        for (const id of choices) {
-            const checked = id === active;
-            const unknown = active === undefined;
-            await orca.host.call('statusBar.update', {
-                id, text:label[id], icon:unknown ? 'warning' : checked ? 'check' : 'plug',
-                tone:unknown ? 'warning' : checked ? 'accent' : 'neutral',
-                tooltip:unknown ? 'Не удалось проверить провайдера Codex. Нажмите для повторной проверки.' :
-                    (checked ? 'Выбран для новых чатов' : 'Выбрать для новых чатов') + ' в Codex и Orca · ' + label[id]
-            });
-        }
-    }
-    function refresh(target) {
-        work = work.then(async () => {
-            if (!alive) return;
+        state = result.state;
+        const response = result.selected ? 'done' : op === 'add' ? 'added' : op === 'refresh' ? 'refreshed' : 'list';
+        const message = result.selectFailed ? 'Провайдер добавлен. Выберите его в списке.' :
+          op === 'add' ? 'Провайдер добавлен' : op === 'refresh' ? 'Список обновлён' : '';
+        if (menu && visible) menu.send({ ...menuState(state), op: menu === recipient ? response : 'list', message });
+        await publish();
+        return op === 'choose' ? 'Новые чаты Codex · ' + state.current.name : 'Провайдеры Codex · ' + state.rows.length;
+      } catch (error) {
+        const message = describe(error);
+        const badInput = inputErrors.has(error?.message);
+        if (alive && menu && visible && recipient === menu) menu.send({op:'error', message, code:badInput ? error.message : ''});
+        if (alive && !badInput) {
+          if (op === 'choose' || op === 'add') {
             try {
-                const active = await codex(target);
-                await show(active);
-                return 'Новые чаты Codex · ' + label[active];
-            } catch {
-                await show(undefined).catch(() => {});
-                return 'Не удалось проверить выбор. Проверьте провайдеров в настройках Codex.';
-            }
+              state = await run(listProviders);
+              if (menu && visible) menu.send({op:'list', ...menuState(state)});
+              await publish();
+              return message;
+            } catch { /* last known list remains available for retry */ }
+          }
+          await publish(true);
+        }
+        return message;
+      }
+    };
+    queue = queue.then(task, task);
+    return queue;
+  }
+  function open(form = false) {
+    if (!alive) return;
+    if (!form && Date.now() - dismissed < 200) return;
+    try {
+      if (!menu) {
+        const instance = launch(input => {
+          if (!alive || menu !== instance) return;
+          if (input.op === 'dismissed') { visible = false; dismissed = Date.now(); return; }
+          if (!visible) return;
+          if (input.op === 'refresh' || input.op === 'add' ||
+            (input.op === 'choose' && state?.rows.some(p => p.id === input.id))) void request(input.op, input, instance);
+        }, failed => {
+          if (menu !== instance) return;
+          menu = undefined;
+          if (alive && failed && visible) {
+            void orca.host.call('statusBar.update', {...statusItem(state,true),tooltip:describe(Error('menu'))}).catch(() => {});
+          }
+          visible = false;
         });
-        return work;
+        menu = instance;
+      }
+      if (visible && !form) { menu.send({op:'hide'}); return; }
+      visible = true;
+      menu.send({op:'open', form, ...(state ? menuState(state) : {})});
+      void request();
+    } catch { return describe(Error('menu')); }
+  }
+  async function start() {
+    orca.commands.register('choose-provider', () => open());
+    orca.commands.register('add-provider', () => open(true));
+    orca.commands.register('refresh-providers', () => request('refresh'));
+    orca.commands.register('use-primary', () => request('choose',{id:'xingchi'}));
+    orca.commands.register('use-agentrouter', () => request('choose',{id:'agentrouter'}));
+    if (file) {
+      watch = () => {
+        clearTimeout(debounce);
+        debounce = setTimeout(() => { void request(); }, 220);
+      };
+      watchFile(file,{persistent:false,interval:1250},watch);
     }
-    orca.commands.register('use-primary', () => refresh('primary'));
-    orca.commands.register('use-agentrouter', () => refresh('router'));
-    const onConfigChanged = () => {void refresh();};
-    watchFile(config, {persistent:false,interval:2500}, onConfigChanged);
-    dispose = () => { alive = false; unwatchFile(config, onConfigChanged); };
-    await refresh();
+    await request();
+  }
+  return {start, idle:() => queue, dispose() {
+    alive = false;
+    if (watch) unwatchFile(file, watch);
+    clearTimeout(debounce);
+    menu?.close();
+    menu = undefined;
+  }};
 }
-export function deactivate() {dispose?.();}
+
+let controller;
+export default async function activate(orca) {
+  controller?.dispose();
+  controller = createController(orca);
+  await controller.start();
+}
+export function deactivate() { controller?.dispose(); }
