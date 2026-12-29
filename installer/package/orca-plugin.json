@@ -1,0 +1,30 @@
+{
+  "manifestVersion": 2,
+  "id": "codex-providers",
+  "name": "Codex · Провайдеры",
+  "version": "2.0.1",
+  "description": "Поиск, выбор и добавление провайдеров Codex в строке состояния. Выбор действует для новых чатов. Ключи новых подключений защищает Windows DPAPI.",
+  "engines": { "orca": ">=1.4.300" },
+  "execution": "trusted-worker",
+  "main": "main.mjs",
+  "capabilities": [],
+  "contributes": {
+    "commands": [
+      { "id": "choose-provider", "title": "Codex · Выбрать провайдера…" },
+      { "id": "add-provider", "title": "Codex · Добавить провайдера…" },
+      { "id": "refresh-providers", "title": "Codex · Обновить список провайдеров" },
+      { "id": "use-primary", "title": "Codex · Xingchiapi для новых чатов" },
+      { "id": "use-agentrouter", "title": "Codex · AgentRouter для новых чатов" }
+    ],
+    "statusBarItems": [
+      {
+        "id": "provider",
+        "alignment": "left",
+        "text": "Codex  ▾",
+        "icon": "plug",
+        "tooltip": "Открыть список провайдеров Codex",
+        "command": "choose-provider"
+      }
+    ]
+  }
+}

@@ -1,0 +1,111 @@
+﻿<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Установка плагина для Orca" FontFamily="Segoe UI" FontSize="14"
+        Width="530" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
+        Background="White" Foreground="#14283B" UseLayoutRounding="True" SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display" Language="ru-RU">
+  <Window.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Foreground" Value="#1C3748" />
+      <Setter Property="Background" Value="White" />
+      <Setter Property="BorderBrush" Value="#C5D1DB" />
+      <Setter Property="Padding" Value="19,8" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Surface" CornerRadius="7" BorderThickness="1" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#00857D"/><Setter TargetName="Surface" Property="Opacity" Value="0.88"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.70"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#2E72BE"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value="0.50"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Check" TargetType="Path">
+      <Setter Property="Stroke" Value="#007B68"/><Setter Property="StrokeThickness" Value="1.85"/>
+      <Setter Property="StrokeLineJoin" Value="Round"/><Setter Property="StrokeStartLineCap" Value="Round"/>
+      <Setter Property="StrokeEndLineCap" Value="Round"/><Setter Property="Data" Value="M 1.8,6 L 5,9.2 11.3,2.7"/>
+      <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="HorizontalAlignment" Value="Center"/>
+    </Style>
+  </Window.Resources>
+  <Grid>
+    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+    <StackPanel Margin="28,26,28,23">
+      <StackPanel Orientation="Horizontal">
+        <Border Width="56" Height="56" CornerRadius="14" Background="#12354A">
+          <Canvas Width="40" Height="40">
+            <Path Data="M 9,20 L 14,20 C 23,20 19,9 28,9 L 30,9 M 14,20 C 23,20 19,31 28,31 L 30,31" Stroke="#F0FBFF" StrokeThickness="3.6" StrokeLineJoin="Round"/>
+            <Ellipse Width="11" Height="11" Canvas.Left="3.5" Canvas.Top="14.5" Fill="White"/>
+            <Ellipse Width="11" Height="11" Canvas.Left="24.5" Canvas.Top="3.5" Fill="#5EEAD0"/>
+            <Ellipse Width="11" Height="11" Canvas.Left="24.5" Canvas.Top="25.5" Fill="#5EEAD0"/>
+          </Canvas>
+        </Border>
+        <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
+          <TextBlock Text="Codex Providers" FontSize="25" FontWeight="SemiBold" Margin="0,-3,0,2" />
+          <TextBlock x:Name="Subtitle" Foreground="#576A7E" FontSize="13" />
+        </StackPanel>
+      </StackPanel>
+      <TextBlock x:Name="Description" Margin="0,20,0,19" TextWrapping="Wrap" FontSize="15" LineHeight="22"
+                 Text="Переключайте провайдеров Codex и добавляйте новые подключения прямо из нижней панели Orca."/>
+      <Border x:Name="Checks" BorderThickness="1" BorderBrush="#DCE4EB" CornerRadius="10" Padding="15,14">
+        <StackPanel>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid x:Name="OrcaMark" Width="21" Height="21" VerticalAlignment="Top" Margin="0,0,11,0">
+              <Ellipse Fill="#D9F6ED"/><Path Style="{StaticResource Check}"/>
+            </Grid>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+              <TextBlock x:Name="OrcaTitle" FontWeight="SemiBold" Text="Ищем Orca…" />
+              <TextBlock x:Name="OrcaPath" FontSize="12" Foreground="#55697C" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+            </StackPanel>
+            <Button Grid.Column="2" x:Name="Browse" Content="Выбрать…" Padding="10,6" Margin="10,0,0,0" VerticalAlignment="Center"
+                    FontSize="13" Foreground="#006960" Background="Transparent" BorderBrush="#D7E2E7" ToolTip="Указать путь к Orca.exe"/>
+          </Grid>
+          <Border Height="1" Background="#E4EAEF" Margin="32,13,0,12"/>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Grid x:Name="CodexMark" Width="21" Height="21" VerticalAlignment="Top" Margin="0,0,11,0">
+              <Ellipse Fill="#D9F6ED"/><Path Style="{StaticResource Check}"/>
+            </Grid>
+            <StackPanel Grid.Column="1">
+              <TextBlock x:Name="CodexTitle" FontWeight="SemiBold"/>
+              <TextBlock x:Name="CodexDetail" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="13" Foreground="#566A7E"/>
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+      </Border>
+      <Grid x:Name="Notice" Margin="0,17,0,0">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Path Data="M 9,1 L 16,4 V 9 Q 16,15 9,18 Q 2,15 2,9 V 4 Z M 5.8,9 L 8,11.1 12.5,6.7" Stroke="#536B80" StrokeLineJoin="Round" StrokeThickness="1.55" VerticalAlignment="Top" Margin="1,1,10,0"/>
+        <TextBlock Grid.Column="1" Foreground="#506478" TextWrapping="Wrap" FontSize="13" LineHeight="19"
+                   Text="Плагин будет работать от имени вашей учётной записи Windows. Ключи и настройки с другого компьютера не переносятся."/>
+      </Grid>
+      <StackPanel x:Name="Activity" Visibility="Collapsed" Margin="0,20,0,0">
+        <TextBlock x:Name="Step" FontWeight="SemiBold" Margin="0,0,0,10" />
+        <ProgressBar x:Name="Progress" Height="5" Foreground="#007767" Background="#DBE8E8" BorderThickness="0" />
+      </StackPanel>
+      <Border x:Name="Result" Visibility="Collapsed" Padding="16,14" CornerRadius="9" Margin="0,18,0,0">
+        <StackPanel>
+          <TextBlock x:Name="Heading" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <TextBlock x:Name="Details" FontSize="14" LineHeight="21" TextWrapping="Wrap" Margin="0,5,0,0" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="1" Background="#F6F8FA" Padding="28,16" BorderThickness="0,1,0,0" BorderBrush="#E2E8EE">
+      <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+        <Button x:Name="Cancel" Content="Отмена" MinWidth="96" Margin="0,0,10,0"/>
+        <Button x:Name="Primary" IsDefault="True" Content="Установить" Background="#006F65" BorderBrush="#006F65" Foreground="White" MinWidth="128"/>
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>
