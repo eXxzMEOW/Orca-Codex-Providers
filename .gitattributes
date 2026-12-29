@@ -1,0 +1,11 @@
+# Orca and the installer fingerprint the original bytes, including line endings.
+* text=auto eol=lf
+plugin/** -text !eol
+installer/** -text !eol
+archive/** -text !eol
+*.exe binary
+*.ico binary
+*.png binary
+*.zip binary
+*.ps1 text eol=crlf
+installer/Build.ps1 -text !eol
