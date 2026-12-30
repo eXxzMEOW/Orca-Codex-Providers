@@ -16,6 +16,7 @@ public sealed class Frame
     public string message { get; set; }
     public bool editable { get; set; }
     public bool form { get; set; }
+    public long viewId { get; set; }
     public ProviderRow[] rows { get; set; }
     public MonitorState monitor { get; set; }
 }

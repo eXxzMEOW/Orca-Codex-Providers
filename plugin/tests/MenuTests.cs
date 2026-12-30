@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -8,6 +9,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -285,8 +287,35 @@ internal static class MenuTests
         Check(menu.InUpdates && !menu.InModels,"Monitor does not replace updates"); Click("Back");
     }
 
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
+    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
+
+    private static void PopupOrderTests()
+    {
+        // Three real, hidden top-level windows. No activation or visible test UI.
+        var options = new HwndSourceParameters("Popup order test", 1, 1) { WindowStyle = unchecked((int)0x80000000) };
+        using (var other = new HwndSource(options))
+        using (var client = new HwndSource(options))
+        using (var popup = new HwndSource(options))
+        {
+            IntPtr ignored;
+            Check(!Anchor.Behind(popup.Handle, IntPtr.Zero, out ignored), "No client to cover the menu");
+            Check(SetWindowPos(client.Handle, other.Handle, 0, 0, 0, 0, 0x0213), "Position test client");
+            for (int i = 0; i < 3; i++)
+            {
+                Check(SetWindowPos(popup.Handle, client.Handle, 0, 0, 0, 0, 0x0213) &&
+                    Anchor.Behind(popup.Handle, client.Handle, out ignored), "Orca covers the existing popup");
+                Anchor.RaiseOver(popup.Handle, client.Handle);
+                Check(Anchor.Behind(client.Handle, popup.Handle, out ignored), "Reused popup above Orca");
+                Check(Anchor.Behind(popup.Handle, other.Handle, out ignored), "Keep unrelated window ahead");
+                Check((GetWindowLong(popup.Handle, -20) & 8) == 0, "Popup stays non-topmost");
+            }
+        }
+    }
+
     private static void Run()
     {
+        PopupOrderTests();
         Check(!Anchor.IsClient(50,50) && Anchor.IsClient(1920,1032),"Ignore Electron utility windows");
         foreach (int dpi in new[] {96,120,144,192})
         {

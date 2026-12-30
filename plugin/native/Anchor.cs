@@ -26,6 +26,7 @@ internal sealed class Anchor
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
+    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hwnd, int index);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool SetProcessDpiAwarenessContext(IntPtr mode);
     [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
@@ -35,7 +36,7 @@ internal sealed class Anchor
     private readonly IntPtr host;
     private readonly double scale;
     private readonly int left, bottom;
-    internal readonly bool Dark, CanFocus;
+    internal readonly bool Dark;
 
     internal static void EnableDpi()
     {
@@ -84,7 +85,6 @@ internal sealed class Anchor
     {
         IntPtr foreground = GetForegroundWindow();
         host = OrcaWindow(foreground);
-        CanFocus = host != IntPtr.Zero && host == foreground;
         scale = 1;
         try { if (host != IntPtr.Zero) scale = Math.Max(1, GetDpiForWindow(host)/96.0); }
         catch (EntryPointNotFoundException) { }
@@ -134,13 +134,68 @@ internal sealed class Anchor
         window.MaxHeight = Math.Max(1, Math.Floor(size.Height / scale));
     }
 
-    internal void Attach(Window window)
+    internal bool OverStatusBar()
+    {
+        Rect area;
+        Point cursor, origin = new Point();
+        return host != IntPtr.Zero && GetClientRect(host, out area) && ClientToScreen(host, ref origin) &&
+            GetCursorPos(out cursor) && cursor.X >= origin.X && cursor.X < origin.X + area.Right / 2 &&
+            cursor.Y >= origin.Y + area.Bottom - Px(32) && cursor.Y < origin.Y + area.Bottom;
+    }
+
+    // Show() can leave a reused, unowned HWND below Orca. In particular, a
+    // popup that never received activation won't get a Deactivated event.
+    internal static bool Behind(IntPtr popup, IntPtr client, out IntPtr aboveClient)
+    {
+        aboveClient = IntPtr.Zero;
+        if (popup == IntPtr.Zero || client == IntPtr.Zero || popup == client) return false;
+        bool behind = false;
+        IntPtr previous = IntPtr.Zero;
+        EnumWindows(delegate(IntPtr hwnd, IntPtr data) {
+            if (hwnd == popup) return false;
+            if (hwnd == client) { behind = true; return false; }
+            previous = hwnd;
+            return true;
+        }, IntPtr.Zero);
+        aboveClient = previous;
+        return behind;
+    }
+
+    internal bool Covers(Window window)
+    {
+        IntPtr unused;
+        return Behind(new WindowInteropHelper(window).Handle, host, out unused);
+    }
+
+    internal static void RaiseOver(IntPtr popup, IntPtr client)
+    {
+        IntPtr above;
+        if (!Behind(popup, client, out above)) return;
+        // Insert immediately above the client, even at the boundary below
+        // topmost windows. HWND_TOP alone can leave the popup behind Orca.
+        const uint moveInStack = 0x0213; // no move, resize, activation or owner reorder
+        const int exStyle = -20, topmost = 8;
+        SetWindowPos(popup, above, 0, 0, 0, 0, moveInStack);
+        // A successful call need not change the order. Recheck once in case
+        // the preceding window disappeared or moved during activation.
+        if (Behind(popup, client, out above))
+            SetWindowPos(popup, above, 0, 0, 0, 0, moveInStack);
+        // The window above Orca may have changed bands during the call.
+        if ((GetWindowLong(popup, exStyle) & topmost) != 0)
+            SetWindowPos(popup, new IntPtr(-2), 0, 0, 0, 0, moveInStack); // HWND_NOTOPMOST
+    }
+
+    internal void Present(Window window)
     {
         // Use Orca only as a reference rectangle. Assigning a cross-process
         // HWND owner links the popup's activation and minimize chain to Orca.
-        window.ShowActivated = CanFocus;
+        window.ShowActivated = host != IntPtr.Zero && host == GetForegroundWindow();
         Limit(window, WorkArea());
         Place(window);
+        window.Show();
+        Place(window);
+        if (!window.IsActive && host != IntPtr.Zero && host == GetForegroundWindow()) window.Activate();
+        RaiseOver(new WindowInteropHelper(window).Handle, host);
     }
 
     internal void Place(Window window)

@@ -144,7 +144,7 @@ test('Controller connects the existing status button, safe menu details, pause a
   assert.equal(saved.events[0].unread,false); assert.equal(statuses.at(-1).text,'Шлюз  ▾');
   await input({op:'models-settings',minutes:23,enabled:false});
   assert.equal(saved.minutes,23);assert.equal(JSON.stringify([frames,statuses,saved]).includes('/private'),false);
-  input({op:'dismissed'}); await input({op:'models-check'});
+  input({op:'dismissed',viewId:frames[0].viewId}); await input({op:'models-check'});
   controller.dispose(); assert.equal(probes.length,3);
 });
 

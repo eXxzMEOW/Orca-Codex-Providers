@@ -14,6 +14,8 @@ internal sealed class Program
     private readonly StreamWriter output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
     private MenuView view;
     private Anchor anchor;
+    private long viewId;
+    private bool statusClickPending;
     private bool visible, placementQueued;
 
     private void QueuePlacement()
@@ -34,31 +36,47 @@ internal sealed class Program
         catch { app.Shutdown(); }
     }
 
-    private void Hide()
+    private void Hide(bool statusClick = false)
     {
         if (!visible) return;
         visible = false;
         view.Window.Hide();
         view.Reset();
-        Send(new {op = "dismissed"});
+        Send(new {op = "dismissed", viewId, statusClick});
         idle.Start();
     }
 
     private void Dispatch(Frame frame)
     {
-        if (frame.op == "hide") { Hide(); return; }
+        if (frame.op == "toggle") {
+            if (!visible || frame.viewId != viewId) return;
+            var current = new Anchor();
+            if (statusClickPending || !current.Covers(view.Window)) { Hide(); return; }
+            // The worker still sees an open menu. Restore the existing page,
+            // including any edits, without replaying an open/reset frame.
+            anchor = current;
+            anchor.Present(view.Window);
+            QueuePlacement();
+            return;
+        }
         if (frame.op != "open") { if (visible) view.Receive(frame); return; }
         idle.Stop();
+        viewId = frame.viewId;
+        statusClickPending = false;
         anchor = new Anchor();
         if (view == null)
         {
-            view = new MenuView(Send, Hide);
+            view = new MenuView(Send, () => Hide());
             view.Window.Deactivated += delegate {
+                if (!visible || view.InForm || view.InAccess) return;
                 // Finish Windows' activation change before hiding the popup.
                 // A delayed event from a previous opening must not hide a new one.
                 var opened = anchor;
+                statusClickPending = opened.OverStatusBar();
                 app.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => {
-                    if (visible && opened == anchor && !view.Window.IsActive && !view.InForm && !view.InAccess) Hide();
+                    if (opened != anchor) return;
+                    if (visible && !view.Window.IsActive && !view.InForm && !view.InAccess) Hide(statusClickPending);
+                    statusClickPending = false;
                 }));
             };
             view.Window.SizeChanged += delegate { QueuePlacement(); };
@@ -72,9 +90,7 @@ internal sealed class Program
         view.Theme(anchor.Dark);
         view.Receive(frame);
         visible = true;
-        anchor.Attach(view.Window);
-        view.Window.Show();
-        anchor.Place(view.Window);
+        anchor.Present(view.Window);
         QueuePlacement();
         view.FocusInput();
     }

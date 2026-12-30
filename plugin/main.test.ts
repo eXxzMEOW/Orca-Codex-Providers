@@ -186,7 +186,7 @@ test('One button, one menu, refresh discovers external changes and actions are s
   h.event({op:'choose',id:'new'});await h.worker.idle();
   assert.equal(h.frames.at(-1).op,'done');
   assert.equal(h.statuses.at(-1).text,'New  ▾');
-  h.event({op:'dismissed'});
+  h.event({op:'dismissed',viewId:h.frames[0].viewId});
   h.commands['add-provider']();await h.worker.idle();
   assert.equal(h.frames.at(-2).form,true);
   assert.equal(h.launches(),1);
@@ -198,6 +198,48 @@ test('One button, one menu, refresh discovers external changes and actions are s
   assert.equal(h.closed(),1);
 });
 
+test('Reuses a potentially covered popup and reopens immediately after an outside click',async () => {
+  const h=harness();
+  await h.worker.start();
+  const press=h.commands['choose-provider'];
+  press();await h.worker.idle();
+  const viewId=h.frames[0].viewId;
+  assert.equal(viewId,1);
+  press();
+  assert.deepEqual(h.frames.at(-1),{op:'toggle',viewId});
+  h.event({op:'dismissed',viewId,statusClick:false});
+  press();
+  assert.equal(h.frames.at(-1).op,'open');
+  assert.equal(h.frames.at(-1).viewId,viewId+1);
+  await h.worker.idle();
+  assert.equal(h.launches(),1);
+  assert.equal(h.fakeServer.writes.length,0);
+  h.worker.dispose();
+});
+
+test('Only the originating status click is consumed and a late dismissal cannot hide the next form',async () => {
+  const h=harness();
+  await h.worker.start();
+  const press=h.commands['choose-provider'];
+  press();await h.worker.idle();
+  const first=h.frames[0].viewId, count=h.frames.length;
+  h.event({op:'dismissed',viewId:first,statusClick:true});
+  press();
+  assert.equal(h.frames.length,count);
+  press();
+  const second=h.frames.at(-1).viewId;
+  assert.equal(second,first+1);
+  h.commands['add-provider']();
+  const form=h.frames.at(-1);
+  assert.equal(form.form,true);
+  h.event({op:'dismissed',viewId:second,statusClick:true});
+  await h.worker.idle();
+  press();
+  assert.deepEqual(h.frames.at(-1),{op:'toggle',viewId:form.viewId});
+  assert.equal(h.fakeServer.writes.length,0);
+  h.worker.dispose();
+});
+
 test('A delayed selection cannot dismiss a new form and stale clicks allow a retry',async () => {
   const h=harness();
   await h.worker.start();
@@ -206,7 +248,7 @@ test('A delayed selection cannot dismiss a new form and stale clicks allow a ret
   assert.equal(h.frames.at(-1).op,'error');
   await h.worker.idle();
   h.event({op:'choose',id:'agentrouter'});
-  h.event({op:'dismissed'});
+  h.event({op:'dismissed',viewId:h.frames[0].viewId});
   h.commands['add-provider']();
   await h.worker.idle();
   assert.equal(h.frames.some(frame=>frame.op==='done'),false);
