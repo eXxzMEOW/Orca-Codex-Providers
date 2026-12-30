@@ -17,6 +17,7 @@ public sealed class Frame
     public bool editable { get; set; }
     public bool form { get; set; }
     public ProviderRow[] rows { get; set; }
+    public MonitorState monitor { get; set; }
 }
 
 internal sealed partial class MenuView
@@ -73,11 +74,12 @@ internal sealed partial class MenuView
         };
         Clear.Click += delegate { Query.Clear(); Query.Focus(); };
         Add.Click += delegate { Page("add"); };
-        Back.Click += delegate { Page("list"); };
+        Back.Click += delegate { GoBack(); };
         Dismiss.Click += delegate { close(); };
         Refresh.Click += delegate { RefreshPage(); };
         Save.Click += delegate { Submit(); };
         InitUpdates();
+        InitModels();
         Window.PreviewKeyDown += OnKey;
     }
 
@@ -99,13 +101,14 @@ internal sealed partial class MenuView
     {
         busy = on;
         Refresh.IsEnabled = Rows.IsEnabled = Editor.IsEnabled = Save.IsEnabled = Add.IsEnabled = Back.IsEnabled = !on;
-        Get<Button>("OpenUpdates").IsEnabled = !on;
+        Get<Button>("OpenUpdates").IsEnabled = Get<Button>("OpenModels").IsEnabled = !on;
         Save.Content = on ? "Сохранение…" : "Добавить";
     }
 
     internal void Reset()
     {
         StopUpdates();
+        ResetModels();
         Busy(false);
         Message(null);
         Key.Clear(); Name.Clear(); Endpoint.Clear(); SelectNew.IsChecked = false;
@@ -116,10 +119,18 @@ internal sealed partial class MenuView
 
     internal void FocusInput()
     {
+        if (InModels) { FocusModels(); return; }
         if (InUpdates) { Back.Focus(); return; }
         var box = InForm ? Name : Query;
         FocusManager.SetFocusedElement(Window, box);
         if (Window.IsActive) Keyboard.Focus(box);
+    }
+
+    private void GoBack()
+    {
+        if (InAccess) Page("catalog");
+        else if (InCatalog) Page("models");
+        else Page("list");
     }
 
     private void Page(string page)
@@ -129,11 +140,13 @@ internal sealed partial class MenuView
         Get<ScrollViewer>("Viewport").ScrollToTop();
         Message(null);
         if (!show) { Key.Clear(); Name.Clear(); Endpoint.Clear(); SelectNew.IsChecked = false; }
-        Get<TextBlock>("PageTitle").Text = show ? "Новый провайдер" : "Обновления";
+        Get<TextBlock>("PageTitle").Text = show ? "Новый провайдер" : page == "updates" ? "Обновления" :
+            page == "access" ? "Ключ для /models" : page == "catalog" ? "Каталог моделей" : "Модели";
         Show(Editor, show); Show(Save, show); Show(Get<StackPanel>("FormHeading"), !list);
-        Show(Get<StackPanel>("ListHeading"), list); Show(Refresh, !show);
+        Show(Get<StackPanel>("ListHeading"), list); Show(Refresh, list || page == "updates");
         Show(Get<StackPanel>("Chooser"), list); Show(Get<StackPanel>("Footer"), list);
         Show(Get<StackPanel>("Updates"), page == "updates");
+        ModelPage(page);
         Remeasure(Get<StackPanel>("ListHeading"));
         FocusInput();
         if (InUpdates) LoadReleases();
@@ -146,6 +159,8 @@ internal sealed partial class MenuView
             all = new ProviderRow[0]; ready = false; editable = false;
             Page(frame.form ? "add" : "list");
         }
+        if (frame.monitor != null) UpdateMonitor(frame.monitor);
+        if (frame.op == "monitor") return;
         // A fresh list follows the cached one on every open. Do not replace a
         // button between mouse down and mouse up when the data is identical.
         bool redraw = frame.op == "open";
@@ -156,7 +171,7 @@ internal sealed partial class MenuView
             all = frame.rows; editable = frame.editable; ready = true;
         }
         if (redraw) RenderRows();
-        if (frame.op == "list" || frame.op == "open" || InUpdates) return;
+        if (frame.op == "list" || frame.op == "open" || InUpdates || InModels) return;
         Busy(false);
         switch (frame.op)
         {
@@ -177,6 +192,7 @@ internal sealed partial class MenuView
     private void RefreshPage()
     {
         if (busy || InForm) return;
+        if (InModels) { CheckModels(); return; }
         if (InUpdates) { if (Refresh.IsEnabled) LoadReleases(); return; }
         Busy(true); Message("Обновление…"); send(new { op = "refresh" });
     }
@@ -212,7 +228,8 @@ internal sealed partial class MenuView
     {
         if (e.Key == KeyCode.Escape) {
             if (busy) close();
-            else if (InForm || InUpdates) Page("list");
+            else if (InCatalog && !InAccess && modelQuery.Text.Length > 0) { modelQuery.Clear(); modelQuery.Focus(); }
+            else if (InForm || InUpdates || InModels) GoBack();
             else if (Query.Text.Length > 0) { Query.Clear(); Query.Focus(); }
             else close();
         }
@@ -222,6 +239,7 @@ internal sealed partial class MenuView
             Submit();
         }
         else if (e.Key == KeyCode.F5 || (e.Key == KeyCode.R && Keyboard.Modifiers == ModifierKeys.Control)) RefreshPage();
+        else if (InModels) { if (!ModelKeyDown(e.Key)) return; }
         else if (InUpdates) return;
         else if (e.Key == KeyCode.F && Keyboard.Modifiers == ModifierKeys.Control) { Query.Focus(); Query.SelectAll(); }
         else if (e.Key == KeyCode.Down || e.Key == KeyCode.Up) { Query.Focus(); MoveCursor(e.Key == KeyCode.Down ? 1 : -1); }

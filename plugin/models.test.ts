@@ -1,4 +1,5 @@
 import {test,assert} from 'orca/testing';
+import {createController} from './main.mjs';
 import {catalogKey,catalogNames,catalogSource,codexCatalog,createModelMonitor,selection,statusItem} from './providers.mjs';
 
 const gateway = {id:'a',name:'Шлюз',endpoint:'https://example.invalid/v1',detail:'example.invalid',type:'customGateway'};
@@ -51,10 +52,100 @@ test('Model changes have one in-app badge, a short tooltip and readable history'
   const view=h.monitor.view();
   assert.equal(view.unread,1);assert.deepEqual(view.events[0].added,['Sol']);assert.deepEqual(view.events[0].removed,['Astro']);
   const item=statusItem(state,false,view);
-  assert.equal(item.text.includes('Шлюз'),true);assert.equal(item.text.includes('• 1'),true);
+  assert.equal(item.icon,'bell'); assert.equal(statusItem(state,true,view).icon,'warning');
+  assert.equal(item.text.includes('Шлюз'),true);assert.equal(item.text.includes('• + Sol'),true);
   assert.equal(item.tooltip.includes('− Astro'),true);assert.equal(item.tooltip.includes('+ Sol'),true);
   await h.monitor.read();assert.equal(h.monitor.view().unread,0);assert.equal(h.monitor.view().events.length,1);
   h.monitor.dispose();
+});
+
+test('Long Unicode changes fit the Orca status and tooltip limits',()=>{
+  const provider='🌐'.repeat(60);
+  const event={provider,summary:'+ '+'𐐀'.repeat(120),unread:true};
+  const result=statusItem({...state,current:{...gateway,name:provider}},false,{unread:1,events:[event]});
+  assert.equal(result.text.length<=64 && result.tooltip.length<=256,true);
+  assert.equal(/[\ud800-\udbff]$/.test(result.tooltip),false);
+  assert.equal(result.text.includes('• 1'),true);
+});
+
+test('A catalog refresh checks only that address, preserves the schedule and rejects stale keys',async()=>{
+  const h=harness(); await h.start(); await h.monitor.check();
+  const all=h.monitor.view().checked;
+  h.names.set('b',['Sol']); h.names.set('a',['Updated']);
+  await h.monitor.check(catalogKey(more));
+  const view=h.monitor.view();
+  assert.equal(h.calls(),4); assert.equal(view.checked,all);
+  assert.equal(view.rows[0].names.includes('Astro'),true);
+  assert.equal(view.events[0].provider,more.name);
+  assert.equal(statusItem(state,false,view).text.includes('Второй + Sol'),true);
+  assert.equal([...h.timers.values()][0].ms<600000,true);
+  await h.monitor.check('invalid'); await h.monitor.check('0'.repeat(64));
+  assert.equal(h.calls(),4);
+  h.rows([cloud]); await h.monitor.check(catalogKey(more));
+  assert.equal(h.calls(),4); assert.equal(h.monitor.view().rows.length,1);
+  h.monitor.dispose();
+});
+
+test('Reading an earlier frame never clears simultaneous or newer changes',async()=>{
+  const h=harness({now:()=>1000}); await h.start(); await h.monitor.check();
+  h.names.set('a',['Updated']); await h.monitor.check();
+  const through=h.monitor.view().events[0].at;
+  h.names.set('b',['Revised']); await h.monitor.check();
+  assert.equal(h.monitor.view().unread,2);
+  assert.equal(statusItem(state,false,h.monitor.view()).text.includes('• 2'),true);
+  await h.monitor.read(through);
+  const view=h.monitor.view();
+  assert.equal(view.unread,1); assert.equal(view.events[0].unread,true);
+  assert.equal(view.events[1].unread,false);
+  await h.monitor.read(NaN); assert.equal(h.monitor.view().unread,1);
+  h.monitor.dispose();
+});
+
+test('Failed first check survives restart without becoming a comparison baseline',async()=>{
+  const first=harness(); await first.start(); first.names.set('a',Error('auth')); await first.monitor.check();
+  const data=first.disk(); first.monitor.dispose();
+  const h=harness({load:async()=>data}); await h.start();
+  const row=h.monitor.view().rows[0];
+  assert.equal(row.at,0); assert.equal(row.attempted>0,true); assert.equal(row.error.includes('ключ'),true);
+  await h.monitor.check();
+  assert.equal(h.monitor.view().unread,0); assert.equal(h.monitor.view().rows[0].error,'');
+  h.monitor.dispose();
+});
+
+test('Controller connects the existing status button, safe menu details, pause and explicit read',async()=>{
+  const commands:Record<string,Function>={}, frames:any[]=[], statuses:any[]=[], probes:string[]=[];
+  const data={defaultProviderId:'a',canChangeDefault:true,data:[
+    {id:'a',name:'Шлюз',baseUrl:'https://example.invalid/private'},
+    {id:'b',name:'Второй',baseUrl:'https://example.invalid/hidden'}]};
+  let input:any, alias='Astro', saved:any;
+  const controller=createController({commands:{register:(id:string,fn:Function)=>{commands[id]=fn;}},
+    host:{call:async(method:string,p:any)=>{assert.equal(method,'statusBar.update');statuses.push(p);}}},{
+    file:null,run:(task:Function)=>task(async(method:string)=>{assert.equal(method,'modelProvider/list');return data;}),
+    launch:(fn:Function)=>{input=fn;return {send:(f:any)=>frames.push(f),close(){}};},
+    models:{probe:async(row:any)=>{probes.push(row.id);return [row.id==='a'?alias:'Stable'];},
+      load:async()=>({version:1,enabled:false,minutes:18}),save:async(value:any)=>{saved=value;}}
+  });
+  await controller.start(); commands['choose-provider'](); await controller.idle();
+  assert.equal(frames[0].monitor.minutes,18); assert.equal(frames[0].monitor.enabled,false);
+  const key=frames[0].monitor.rows[0].key;
+  await input({op:'models-check'});
+  assert.equal(frames.at(-1).op,'monitor'); assert.equal(frames.at(-1).monitor.rows[0].count,1);
+  assert.equal(frames.at(-1).monitor.rows[0].names,undefined);
+  input({op:'models-detail',key});
+  assert.deepEqual(frames.at(-1).monitor.rows[0].names,['Astro']);
+  assert.equal(frames.at(-1).monitor.rows[1].names,undefined);
+  alias='Sol'; await input({op:'models-check',key});
+  assert.deepEqual(probes,['a','b','a']);
+  assert.equal(statuses.every(item=>item.id==='provider'),true);
+  assert.equal(statuses.at(-1).text.includes('• + Sol'),true);
+  const view=frames.at(-1).monitor;
+  await input({op:'models-read'});assert.equal(saved.events[0].unread,true);
+  await input({op:'models-read',through:view.events[0].at});
+  assert.equal(saved.events[0].unread,false); assert.equal(statuses.at(-1).text,'Шлюз  ▾');
+  await input({op:'models-settings',minutes:23,enabled:false});
+  assert.equal(saved.minutes,23);assert.equal(JSON.stringify([frames,statuses,saved]).includes('/private'),false);
+  input({op:'dismissed'}); await input({op:'models-check'});
+  controller.dispose(); assert.equal(probes.length,3);
 });
 
 test('Network errors and an unconfirmed empty page do not wipe a known catalog',async()=>{
@@ -107,6 +198,19 @@ test('Bounded history, settings failure and read errors are visible without leak
   assert.equal(JSON.stringify(h.views).includes('private path'),false);h.monitor.dispose();
   const b=harness({list:async()=>{throw Error('internal');}}); await b.start();await b.monitor.check();
   assert.equal(b.monitor.view().message.includes('Codex'),true);assert.equal(b.timers.size,1);b.monitor.dispose();
+});
+
+test('Large changes retain complete recent events within the native message budget',async()=>{
+  const h=harness(); h.rows([gateway]); await h.start();
+  for (let i=0;i<5;i++) {
+    h.names.set('a',Array.from({length:4096},(_,j)=>'модель-'+i+'-'+j+'-'+'тест'.repeat(40)));
+    await h.monitor.check();
+  }
+  const view=h.monitor.view();
+  assert.equal(view.unread>0 && view.unread<4,true);
+  assert.equal(view.events.every((event:any)=>event.added.length===4096 && event.removed.length===4096),true);
+  assert.equal(Buffer.byteLength(JSON.stringify(h.disk().events))<6*1024*1024,true);
+  h.monitor.dispose();
 });
 
 test('Catalog access enforces endpoint rules and both legacy shortcuts',()=>{

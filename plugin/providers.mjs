@@ -65,11 +65,14 @@ export function statusItem(state, failed = false, models) {
     !p ? 'Выберите провайдера Codex для новых чатов' :
     p.blocked ? 'Проверьте адрес провайдера в настройках Codex' :
     'Провайдер Codex для новых чатов · ' + p.name + (state.editable ? '\nВыбрать или добавить провайдера' : '\nВыбор заблокирован в Codex');
-  const notice = models?.unread && models.events[0];
+  const notice = models?.unread && models.events.find(event => event.unread);
   const changes = notice ? 'Модели · ' + notice.provider + '\n' + notice.summary : '';
-  const badge = notice ? '  • ' + models.unread : '';
-  return { id: 'provider', text: label + badge + '  ▾', tooltip: limit(changes ? changes + '\n' + tooltip : tooltip, 245),
-    icon: warn ? 'warning' : 'plug', tone: warn ? 'warning' : 'accent' };
+  const short = notice && (notice.provider === p?.name ? '' : notice.provider + ' ') + notice.summary;
+  const preview = notice && models.unread === 1 && label.length + short.length <= 55 ? short : models?.unread;
+  const badge = notice ? '  • ' + preview : '';
+  const tip = (changes ? changes + '\n' + tooltip : tooltip).slice(0,255).replace(/[\ud800-\udbff]$/,'');
+  return { id: 'provider', text: label + badge + '  ▾', tooltip: tip,
+    icon: warn ? 'warning' : notice ? 'bell' : 'plug', tone: warn ? 'warning' : 'accent' };
 }
 
 export const listProviders = async call => selection(await call('modelProvider/list'));
@@ -138,15 +141,17 @@ export async function addProvider(call, input, storeKey) {
 // A provider can be renamed or its id can be reused for another service.
 // Compare catalogs only for the same id, endpoint and kind of source.
 export function catalogKey(row) {
-  return createHash('sha256').update(row.id + '\n' + (row.endpoint || 'codex:' + (row.type || ''))).digest('hex');
+  const source = catalogSource(row) === 'codex' ? 'codex:' + (row.type || '') + '\n' : '';
+  return createHash('sha256').update(row.id + '\n' + source + (row.endpoint || '')).digest('hex');
 }
 
 export function catalogSource(row) {
   if (row.blocked) return 'blocked';
   if (row.type === 'openai' || row.type === 'bedrock' || row.type === 'gcp' || (row.id === 'openai' && !row.endpoint)) return 'codex';
   if (!row.endpoint || row.endpoint.length > 1024 || /[?#@\\\s]/.test(row.endpoint)) return 'blocked';
-  const url = new URL(row.endpoint);
-  if (url.protocol !== 'https:' && !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return 'blocked';
+  const url = address(row.endpoint);
+  if (!url?.host || url.base !== row.endpoint) return 'blocked';
+  if (url.base.startsWith('http:') && !['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url.base).hostname)) return 'blocked';
   return 'http';
 }
 
@@ -207,12 +212,25 @@ function summary(change) {
   return [format(change.added,'+'),format(change.removed,'−')].filter(Boolean).join('   ');
 }
 
+// Bound both disk history and native frames even if thousands of long names
+// change at once. Keep whole events, newest first, never a partial diff.
+function recentChanges(events) {
+  let bytes = 0;
+  const recent = [];
+  for (const event of events) {
+    bytes += Buffer.byteLength(JSON.stringify(event));
+    if (bytes > 6 * 1024 * 1024 || recent.length >= 30) break;
+    recent.push(event);
+  }
+  return recent;
+}
+
 // A single worker owns the timer. The interactive command queue remains free
 // even while a slow service waits for a network timeout.
 export function createModelMonitor({list, probe, load, save, onChange, now = Date.now,
   schedule = setTimeout, cancel = clearTimeout}) {
   let enabled = true, minutes = 10, latest = [], snapshots = new Map(), events = [];
-  let timer, active, abort, stopped = false, storageError = false, listError = false, checked = 0;
+  let timer, due, active, abort, stopped = false, storageError = false, listError = false, checked = 0;
   let writing = Promise.resolve();
   const capture = () => ({version:1, enabled, minutes, checked, records:[...snapshots.values()], events});
   const persist = () => {
@@ -228,14 +246,16 @@ export function createModelMonitor({list, probe, load, save, onChange, now = Dat
     minutes = validInterval(raw.minutes) ? raw.minutes : 10;
     if (validTime(raw.checked)) checked = raw.checked;
     for (const entry of Array.isArray(raw.records) ? raw.records : []) {
-      if (!validKey(entry?.key) || !validTime(entry.at)) continue;
-      try { snapshots.set(entry.key, {key:entry.key, at:entry.at, names:catalogNames(entry.names),
+      if (!validKey(entry?.key) || !(validTime(entry.at) || (entry.at === 0 && modelErrors.has(entry.error)))) continue;
+      try { snapshots.set(entry.key, {key:entry.key, at:entry.at, names:entry.at ? catalogNames(entry.names) : [],
+        attempted:validTime(entry.attempted) ? entry.attempted : entry.at,
         source:entry.source === 'codex' ? 'codex' : 'http', error:modelErrors.has(entry.error) ? entry.error : null}); } catch { /* re-baseline malformed cache */ }
     }
     for (const entry of Array.isArray(raw.events) ? raw.events.slice(0,30) : []) {
       if (!validKey(entry?.key) || !validTime(entry.at)) continue;
       try { events.push({key:entry.key, at:entry.at, added:catalogNames(entry.added), removed:catalogNames(entry.removed), unread:entry.unread === true}); } catch { /* invalid history */ }
     }
+    events = recentChanges(events);
   }
   function view() {
     const providers = new Map(latest.map(row=>[catalogKey(row),row]));
@@ -244,11 +264,11 @@ export function createModelMonitor({list, probe, load, save, onChange, now = Dat
       added:item.added, removed:item.removed
     }));
     const rows = [...providers].map(([key,row])=>{
-      const entry = snapshots.get(key);
       const source = catalogSource(row);
+      const entry = snapshots.get(key)?.source === source ? snapshots.get(key) : undefined;
       const error = source === 'blocked' ? 'blocked' : entry?.error;
       return {key, name:row.name, detail:row.detail, source, at:entry?.at || 0,
-        error:modelErrors.get(error) || '', names:entry?.names || []};
+        attempted:entry?.attempted || entry?.at || 0, error:modelErrors.get(error) || '', names:entry?.names || []};
     });
     return {enabled, minutes, checked, checking:!!active, rows, events:changes, unread:changes.filter(item=>item.unread).length,
       message:storageError ? 'Не удалось сохранить настройки или историю.' : listError ? 'Не удалось перечитать провайдеров Codex.' : ''};
@@ -257,15 +277,16 @@ export function createModelMonitor({list, probe, load, save, onChange, now = Dat
   function later(ms = minutes * 60000) {
     if (timer !== undefined) cancel(timer);
     timer = undefined;
+    due = enabled ? now() + ms : undefined;
     if (!enabled || stopped || active) return;
     timer = schedule(() => { timer = undefined; void check(); }, ms);
     timer?.unref?.();
   }
   function observe(state) { if (state?.rows) latest = state.rows; }
-  async function collect(signal) {
+  async function collect(signal, target) {
     const before = await list();
     if (signal.aborted) return;
-    const results = new Map(), todo = [...before.rows];
+    const results = new Map(), todo = before.rows.filter(row => !target || catalogKey(row) === target);
     async function next() {
       while (!signal.aborted && todo.length) {
         const row = todo.shift(), key = catalogKey(row), source = catalogSource(row);
@@ -274,7 +295,7 @@ export function createModelMonitor({list, probe, load, save, onChange, now = Dat
           const names = catalogNames(await probe(row,source,signal));
           results.set(key,{key,source,names,at:now()});
         } catch (e) {
-          results.set(key,{key,source,error:modelErrors.has(e?.message) ? e.message : 'network'});
+          results.set(key,{key,source,attempted:now(),error:modelErrors.has(e?.message) ? e.message : 'network'});
         }
       }
     }
@@ -283,36 +304,41 @@ export function createModelMonitor({list, probe, load, save, onChange, now = Dat
     const current = await list();
     if (signal.aborted) return;
     observe(current);
-    const valid = new Set(latest.map(catalogKey));
+    const valid = new Map(latest.map(row => [catalogKey(row),catalogSource(row)]));
     events = events.filter(event => valid.has(event.key));
     for (const key of snapshots.keys()) if (!valid.has(key)) snapshots.delete(key);
     for (const [key,result] of results) {
-      if (!valid.has(key)) continue;
+      if (valid.get(key) !== result.source) continue;
       const previous = snapshots.get(key);
       // A transient 200 with an empty array is common during a provider reload.
       if (previous?.names.length && !result.names?.length && !result.error && previous.error !== 'empty') result.error = 'empty';
       if (result.error) {
-        snapshots.set(key,{...(previous || {key,source:result.source,at:0,names:[]}),error:result.error});
+        snapshots.set(key,{...(previous || {key,source:result.source,at:0,names:[]}),attempted:result.attempted || result.at,error:result.error});
         continue;
       }
       if (previous?.at && previous.source === result.source) {
         const change = diffCatalog(previous.names,result.names);
-        if (change) events = [{key, at:result.at, ...change, unread:true}, ...events].slice(0,30);
+        // Acknowledging an earlier frame must not clear a newer change, even
+        // when several probes completed within the same millisecond.
+        if (change) events = [{key, at:Math.max(result.at,(events[0]?.at || 0)+1), ...change, unread:true}, ...events].slice(0,30);
       }
       snapshots.set(key,result);
     }
-    checked = now(); listError = false;
+    events = recentChanges(events);
+    if (!target) checked = now();
+    listError = false;
     await persist();
   }
-  function check() {
-    if (stopped) return Promise.resolve();
+  function check(target) {
+    if (stopped || (target !== undefined && (!validKey(target) || !latest.some(row=>catalogKey(row) === target)))) return Promise.resolve();
     if (active) return active;
     if (timer !== undefined) cancel(timer);
     timer = undefined;
+    if (!target) due = undefined;
     abort = new AbortController();
-    active = collect(abort.signal).catch(() => { if (!abort.signal.aborted) listError = true; }).finally(() => {
+    active = collect(abort.signal,target).catch(() => { if (!abort.signal.aborted) listError = true; }).finally(() => {
       active = abort = undefined;
-      later(); notify();
+      later(due === undefined ? undefined : Math.max(0,due-now())); notify();
     });
     notify();
     return active;
@@ -326,9 +352,10 @@ export function createModelMonitor({list, probe, load, save, onChange, now = Dat
     await persist(); notify();
     return !storageError;
   }
-  async function read() {
-    if (stopped || !events.some(event => event.unread)) return;
-    events = events.map(event => ({...event,unread:false}));
+  async function read(through = Number.MAX_SAFE_INTEGER) {
+    if (stopped || !Number.isSafeInteger(through) || !events.some(event => event.unread && event.at <= through)) return;
+    const visible = new Set(latest.map(catalogKey));
+    events = events.map(event => event.at <= through && visible.has(event.key) ? {...event,unread:false} : event);
     await persist(); notify();
   }
   return {view, observe, check, configure, read,

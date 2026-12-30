@@ -63,6 +63,34 @@
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Height" Value="34"/>
     </Style>
+    <Style x:Key="MiniButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="FontSize" Value="12"/><Setter Property="Height" Value="30"/>
+      <Setter Property="Padding" Value="6,2"/>
+    </Style>
+    <Style x:Key="Choice" TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <StackPanel Orientation="Horizontal">
+              <Border x:Name="TickBox" Width="16" Height="16" BorderThickness="1" BorderBrush="{DynamicResource Muted}" CornerRadius="4" VerticalAlignment="Center" Background="{DynamicResource Field}">
+                <Path x:Name="Tick" Data="M3,7 L6,10 L11,4" Stroke="{DynamicResource OnAction}" StrokeThickness="1.6" StrokeLineJoin="Round" Visibility="Hidden"/>
+              </Border>
+              <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True"><Setter TargetName="TickBox" Property="Background" Value="{DynamicResource Action}"/><Setter TargetName="TickBox" Property="BorderBrush" Value="{DynamicResource Action}"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TickBox" Property="BorderBrush" Value="{DynamicResource Focus}"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="TickBox" Property="BorderBrush" Value="{DynamicResource Focus}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="Hint" TargetType="TextBlock">
       <Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="{DynamicResource Muted}"/>
     </Style>
@@ -179,22 +207,61 @@
                 Data="M2.5,6 H11.5 V12.5 H2.5 Z M4.3,6 V4 A2.7,2.7 0 0 1 9.7,4 V6 M7,8.5 V10"/>
           <TextBlock Style="{StaticResource Hint}" Text="Ключ хранится в Windows DPAPI" Margin="5,0,0,0"/>
         </StackPanel>
-        <CheckBox x:Name="SelectNew" Foreground="{DynamicResource Ink}" Content="Сразу выбрать для новых чатов" Margin="1,14,0,0" Cursor="Hand" VerticalContentAlignment="Center">
-          <CheckBox.Template>
-            <ControlTemplate TargetType="CheckBox">
-              <StackPanel Orientation="Horizontal">
-                <Border x:Name="TickBox" Width="16" Height="16" BorderThickness="1" BorderBrush="{DynamicResource Muted}" CornerRadius="4" VerticalAlignment="Center" Background="{DynamicResource Field}">
-                  <Path x:Name="Tick" Data="M3,7 L6,10 L11,4" Stroke="{DynamicResource OnAction}" StrokeThickness="1.6" StrokeLineJoin="Round" Visibility="Hidden"/>
-                </Border>
-                <ContentPresenter Margin="8,0,0,0"/>
-              </StackPanel>
-              <ControlTemplate.Triggers>
-                <Trigger Property="IsChecked" Value="True"><Setter TargetName="TickBox" Property="Background" Value="{DynamicResource Action}"/><Setter TargetName="TickBox" Property="BorderBrush" Value="{DynamicResource Action}"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
-                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TickBox" Property="BorderBrush" Value="{DynamicResource Focus}"/></Trigger>
-              </ControlTemplate.Triggers>
-            </ControlTemplate>
-          </CheckBox.Template>
-        </CheckBox>
+        <CheckBox x:Name="SelectNew" Style="{StaticResource Choice}" Content="Сразу выбрать для новых чатов" Margin="1,14,0,0"/>
+      </StackPanel>
+      <StackPanel x:Name="Models" Margin="14,10,14,12" Visibility="Collapsed">
+        <Grid x:Name="MonitorSettings">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <CheckBox x:Name="AutoPoll" Content="Авто" Style="{StaticResource Choice}" VerticalAlignment="Center" ToolTip="Проверять модели всех провайдеров автоматически"/>
+            <TextBox x:Name="Minutes" Style="{StaticResource Input}" Width="53" Height="30" Margin="13,0,6,0" Padding="4,0" MaxLength="4" TextAlignment="Center" AutomationProperties.Name="Интервал проверки в минутах"/>
+            <TextBlock Text="мин" VerticalAlignment="Center" Style="{StaticResource Hint}"/>
+          </StackPanel>
+          <Button x:Name="ApplyPoll" Style="{StaticResource MiniButton}" Content="Применить" HorizontalAlignment="Right" Background="{DynamicResource Active}" Padding="11,2"/>
+        </Grid>
+        <Grid Margin="0,6,0,6">
+          <TextBlock x:Name="PollTime" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,98,0"/>
+          <Button x:Name="CheckNow" Style="{StaticResource MiniButton}" Content="Проверить все" HorizontalAlignment="Right" ToolTip="Проверить все каталоги сейчас (F5)"/>
+        </Grid>
+        <TextBlock x:Name="PollNotice" Visibility="Collapsed" Foreground="{DynamicResource Problem}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite"/>
+        <Border CornerRadius="8" Background="{DynamicResource Field}" Padding="3">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <Button x:Name="Catalogs" Style="{StaticResource MiniButton}" Content="Провайдеры"/>
+            <Button x:Name="Changes" Style="{StaticResource MiniButton}" Grid.Column="1" Content="Изменения"/>
+          </Grid>
+        </Border>
+        <ScrollViewer x:Name="ModelScroll" Margin="-5,7,-5,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="260" Focusable="False" PanningMode="VerticalOnly">
+          <StackPanel x:Name="ModelRows"/>
+        </ScrollViewer>
+        <Button x:Name="MarkRead" Style="{StaticResource MiniButton}" Visibility="Collapsed" Content="Отметить прочитанными" Margin="0,6,0,0" Background="{DynamicResource Active}"/>
+      </StackPanel>
+      <StackPanel x:Name="CatalogDetail" Margin="15,8,15,13" Visibility="Collapsed">
+        <TextBlock x:Name="CatalogName" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+        <TextBlock x:Name="CatalogSource" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+        <TextBlock x:Name="CatalogTime" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+        <TextBlock x:Name="CatalogError" Foreground="{DynamicResource Problem}" TextWrapping="Wrap" FontSize="12" Margin="0,6,0,0"/>
+        <StackPanel x:Name="ModelList">
+          <Grid Margin="0,11,0,5">
+            <TextBox x:Name="ModelQuery" Style="{StaticResource Input}" MaxLength="100" AutomationProperties.Name="Поиск моделей"/>
+            <TextBlock x:Name="ModelQueryHint" Text="Поиск моделей" Style="{StaticResource Placeholder}"/>
+          </Grid>
+          <ScrollViewer x:Name="NameScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="204" PanningMode="VerticalOnly" AutomationProperties.Name="Список моделей">
+            <TextBlock x:Name="ModelNames" TextWrapping="Wrap" LineHeight="23" Margin="2,4,6,4"/>
+          </ScrollViewer>
+          <Border Background="{DynamicResource Line}" Height="1" Margin="0,6,0,7"/>
+          <Grid>
+            <Button x:Name="EditModelKey" Style="{StaticResource MiniButton}" Content="Ключ для /models" HorizontalAlignment="Left"/>
+            <Button x:Name="CheckDetail" Style="{StaticResource MiniButton}" Content="Проверить" Background="{DynamicResource Active}" HorizontalAlignment="Right"/>
+          </Grid>
+        </StackPanel>
+        <StackPanel x:Name="ModelAccess" Visibility="Collapsed">
+          <TextBlock Text="Отдельный API-ключ" Style="{StaticResource Label}"/>
+          <PasswordBox x:Name="ModelKey" Style="{StaticResource Input}" MaxLength="8192" AutomationProperties.Name="Ключ для списка моделей"/>
+          <TextBlock Text="Только для GET /models по этому адресу. Ключ защищён Windows DPAPI. Настройки и ключи чатов Codex сохранятся." Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+          <TextBlock x:Name="AccessNotice" Margin="0,7,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Problem}" FontSize="12"/>
+          <Button x:Name="SaveModelKey" Content="Сохранить и проверить" Style="{StaticResource ActionButton}" Margin="0,12,0,0"/>
+          <Button x:Name="RemoveModelKey" Content="Удалить отдельный ключ" Style="{StaticResource MiniButton}" Foreground="{DynamicResource Problem}" Margin="0,7,0,0"/>
+        </StackPanel>
       </StackPanel>
       <StackPanel x:Name="Updates" Margin="15,8,15,15" Visibility="Collapsed">
         <TextBlock x:Name="VersionInfo" Style="{StaticResource Hint}"/>
@@ -212,6 +279,14 @@
           <Grid>
             <Path Style="{StaticResource Glyph}" HorizontalAlignment="Left" Margin="5,0,0,0" Stroke="{DynamicResource Accent}" Data="M2.5,8 H13.5 M8,2.5 V13.5"/>
             <TextBlock Text="Добавить провайдера" Margin="37,0,0,0" VerticalAlignment="Center"/>
+            <Path Style="{StaticResource Glyph}" HorizontalAlignment="Right" Stroke="{DynamicResource Muted}" Data="M6,3.5 L10.5,8 L6,12.5"/>
+          </Grid>
+        </Button>
+        <Button x:Name="OpenModels" Height="35" Margin="7,0,7,0" Padding="10,0" AutomationProperties.Name="Модели и уведомления">
+          <Grid>
+            <Path Style="{StaticResource Glyph}" HorizontalAlignment="Left" Margin="5,0,0,0" Stroke="{DynamicResource Muted}" Data="M1,8 H4 L6.5,2 L9.5,14 L12,8 H15"/>
+            <TextBlock Text="Модели" Margin="37,0,0,0" VerticalAlignment="Center"/>
+            <TextBlock x:Name="MonitorBadge" Style="{StaticResource Hint}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,23,0"/>
             <Path Style="{StaticResource Glyph}" HorizontalAlignment="Right" Stroke="{DynamicResource Muted}" Data="M6,3.5 L10.5,8 L6,12.5"/>
           </Grid>
         </Button>

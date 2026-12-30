@@ -58,7 +58,7 @@ internal sealed class Program
                 // A delayed event from a previous opening must not hide a new one.
                 var opened = anchor;
                 app.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => {
-                    if (visible && opened == anchor && !view.Window.IsActive && !view.InForm) Hide();
+                    if (visible && opened == anchor && !view.Window.IsActive && !view.InForm && !view.InAccess) Hide();
                 }));
             };
             view.Window.SizeChanged += delegate { QueuePlacement(); };

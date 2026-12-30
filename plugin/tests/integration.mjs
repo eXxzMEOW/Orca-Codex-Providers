@@ -119,10 +119,23 @@ try {
   const status=[],commands={},frames=[];
   let input;
   controller=createController({host:{call:async(m,p)=>{if(m==='statusBar.update')status.push(p);}},commands:{register:(id,cb)=>{commands[id]=cb;}}},
-    {run,save,file:config,launch:cb=>{input=cb;return {send:f=>frames.push(f),close(){}};}});
+    {run,save,file:config,models:{...modelStorage(disk),probe},launch:cb=>{input=cb;return {send:f=>frames.push(f),close(){}};}});
   await controller.start();
   commands['choose-provider']();await controller.idle();
   check(frames[0].rows.some(p=>p.id===added.id),'new provider after reopening');
+  const catalog=frames[0].monitor.rows.find(p=>p.name===added.name);
+  check(catalog.count===2 && !catalog.names && !frames[0].monitor.enabled,'summary from persisted catalog');
+  input({op:'models-detail',key:catalog.key});
+  check(frames.at(-1).monitor.rows.find(p=>p.key===catalog.key).names.includes('Sol'),'requested catalog names');
+  const beforeCheck=requests;
+  alias='Nova';
+  await input({op:'models-check',key:catalog.key});
+  const view=frames.at(-1).monitor;
+  check(requests===beforeCheck+1 && view.unread===1 && view.events[0].added.includes('Nova') && view.events[0].removed.includes('Sol'),'menu checks selected catalog');
+  check(status.at(-1).text.startsWith('Local Demo') && status.at(-1).tooltip.includes('Nova') && status.at(-1).tooltip.includes('Sol'),'in app change notification');
+  await input({op:'models-read',through:view.events[0].at});
+  check(!status.at(-1).text.includes('•') && JSON.parse(await readFile(disk,'utf8')).events[0].unread===false,'read from menu persists');
+  check((await readFile(config,'utf8'))===after && (await run(listProviders)).active===initial.active,'catalog menu leaves Codex untouched');
   input({op:'choose',id:added.id});await controller.idle();
   check((await run(listProviders)).current.id===added.id && frames.at(-1).op==='done','menu switches default');
   const exe=join(env.LOCALAPPDATA,'Microsoft','WinGet','Packages','OpenAI.Codex_Microsoft.Winget.Source_8wekyb3d8bbwe',

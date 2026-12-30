@@ -40,6 +40,11 @@ internal static class MenuTests
         }
         int w = (int)menu.Window.Width, h = (int)Math.Ceiling(root.DesiredSize.Height);
         Check(w > 250 && h > 80 && h < 540, "Layout " + id);
+        if (menu.InCatalog) {
+            var action = Control<Button>(menu.InAccess ? "SaveModelKey" : "CheckDetail");
+            double bottom = action.TranslatePoint(new Point(0,action.ActualHeight),root).Y;
+            Check(action.ActualHeight > 0 && bottom <= h-14, "Catalog actions in viewport " + id);
+        }
         if (String.IsNullOrEmpty(images)) return;
         var picture = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
         picture.Render(root);
@@ -188,6 +193,98 @@ internal static class MenuTests
             if ((File.GetAttributes(temp) & FileAttributes.ReparsePoint)==0) Directory.Delete(temp,true);
         }
     }
+    private static void ModelTests()
+    {
+        var json = new JavaScriptSerializer();
+        long now = new DateTimeOffset(DateTime.Today.AddHours(12).AddMinutes(30)).ToUnixTimeMilliseconds();
+        var gateway = new CatalogRow {key=new string('a',64), name="Тестовый шлюз", detail="api.example.invalid", source="http",
+            count=4, names=new[] {"Sol", "main → Sol ★", "Быстрая", "Диалог"}, at=now};
+        var custom = new CatalogRow {key=new string('b',64), name="Второй шлюз", detail="local.example.invalid", source="http",
+            attempted=now, error="Нужен ключ для /models"};
+        var builtin = new CatalogRow {key=new string('c',64), name="OpenAI", source="codex", count=12, at=now};
+        var state = new MonitorState {enabled=true,minutes=10,@checked=now,rows=new[]{gateway,custom,builtin},unread=1,
+            events=new[] {new CatalogChange {provider=gateway.name,at=now,added=new[]{"Sol","main → Sol ★"},
+                removed=new[]{"Astro","main → Astro ★"},unread=true}}};
+        Action update = () => menu.Receive(json.Deserialize<Frame>(json.Serialize(new {op="monitor",monitor=state})));
+        var rows = Control<StackPanel>("ModelRows"); var query = Control<TextBox>("ModelQuery");
+        var minutes = Control<TextBox>("Minutes"); var auto = Control<CheckBox>("AutoPoll");
+        var password = Control<PasswordBox>("ModelKey");
+        Action<int> open = i => ((Button)rows.Children[i]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Open(true); update();
+        Check(Control<TextBlock>("MonitorBadge").Text.Contains("1"),"Badge on main menu"); Capture("menu-notice");
+        Control<TextBox>("Query").Text="xing";
+        Click("OpenModels"); Capture("changes-dark");
+        Check(menu.InModels && rows.Children.Count==1 && Control<Button>("MarkRead").Visibility==Visibility.Visible,"Unread history first");
+        var parts=((StackPanel)((Border)rows.Children[0]).Child).Children;
+        Check(((TextBlock)parts[2]).Text.Contains("+  Sol") && ((TextBlock)parts[3]).Text.Contains("−  Astro"),"Full change lists");
+        Click("MarkRead"); Check(last.Contains("models-read") && last.Contains(now.ToString()),"Only acknowledge the visible frame");
+        state.unread=0; state.events[0].unread=false; update();
+        Check(Control<Button>("MarkRead").Visibility==Visibility.Collapsed && rows.Children.Count==1,"Keep history after acknowledgement");
+        Click("Catalogs"); Capture("models-dark");
+        Check(minutes.Text=="10" && auto.IsChecked==true && rows.Children.Count==3,"Model defaults, three sources");
+        var first=rows.Children[0]; minutes.Text="1441"; auto.IsChecked=false;
+        Click("ApplyPoll"); Check(Control<TextBlock>("PollNotice").Text.Contains("1440") && last.Contains("models-read"),"Bounded interval");
+        state.checking=true; update();
+        Check(ReferenceEquals(first, rows.Children[0]) && minutes.Text=="1441" && !auto.IsChecked.Value && !Control<Button>("CheckNow").IsEnabled,"Poll preserves controls and edits");
+        minutes.Text="30"; Click("ApplyPoll");
+        Check(last.Contains("models-settings") && last.Contains("false") && last.Contains("30"),"Pause and set interval");
+        state.checking=false;state.enabled=false;state.minutes=30;update();
+        Check((string)Control<Button>("ApplyPoll").Content=="Сохранено","Feedback on applied settings");
+        minutes.Text="40";Click("ApplyPoll"); minutes.Text="50"; state.minutes=40; update();
+        Check(minutes.Text=="50","Pending settings response preserves a newer edit");
+        minutes.Text="30";Click("ApplyPoll");state.minutes=30;update();
+        Click("CheckNow"); Check(last.Contains("models-check") && !last.Contains("key"),"Manual refresh during pause");
+        open(0); Check(menu.InCatalog && last.Contains("models-detail") && last.Contains(gateway.key),"Open selected source");
+        Capture("catalog-dark");
+        double height=((FrameworkElement)menu.Window.Content).DesiredSize.Height;
+        query.Text="БЫСТР"; update(); Capture("catalog-search");
+        Check(Control<TextBlock>("ModelNames").Text=="Быстрая" && query.Text=="БЫСТР" && height==((FrameworkElement)menu.Window.Content).DesiredSize.Height,"Stable model search across frames");
+        Click("CheckDetail"); Check(last.Contains("models-check") && last.Contains(gateway.key),"Only check selected catalog");
+        Click("Back"); open(2); Capture("catalog-codex");
+        Check(Control<TextBlock>("CatalogSource").Text.Contains("Codex") && Control<Button>("EditModelKey").Visibility==Visibility.Collapsed,"Built-in source cannot take a key");
+        Click("Back"); open(1); Capture("catalog-error");
+        Check(Control<TextBlock>("CatalogError").Text.Contains(custom.error),"Show safe catalog error");
+        string previous=Environment.GetEnvironmentVariable("LOCALAPPDATA");
+        string temp=Path.Combine(Path.GetTempPath(),"OrcaModelView-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            Environment.SetEnvironmentVariable("LOCALAPPDATA",temp);
+            Click("EditModelKey"); Capture("catalog-key");
+            password.Password="two parts"; Click("SaveModelKey");
+            Check(menu.InAccess && Control<TextBlock>("AccessNotice").Text.Contains("пробелов") && !Catalog.HasKey(custom.key),"Reject invalid catalog key");
+            string secret=Guid.NewGuid().ToString("N"); password.Password=secret; update();
+            using (var value=password.SecurePassword) Check(menu.InAccess && value.Length==secret.Length,"Keep catalog key while polling");
+            Click("SaveModelKey");
+            using (var value=password.SecurePassword) Check(value.Length==0 && !menu.InAccess && Catalog.HasKey(custom.key),"Protect and clear separate key");
+            Check(last.Contains("models-check") && last.Contains(custom.key) && !last.Contains(secret) && !last.Contains("sealed"),"No catalog credential in IPC");
+            Click("EditModelKey"); Click("RemoveModelKey");
+            Check(menu.InAccess && Catalog.HasKey(custom.key),"Require deliberate key removal");
+            Click("RemoveModelKey"); Check(!Catalog.HasKey(custom.key) && !menu.InAccess,"Remove only independent key");
+            Click("EditModelKey"); password.Password=secret;
+            state.rows=new[]{gateway,builtin}; update();
+            using (var value=password.SecurePassword) Check(value.Length==0 && !menu.InCatalog && menu.InModels && !Directory.EnumerateFiles(temp,"*.dpapi",SearchOption.AllDirectories).Any(),"Stale catalog editor discarded safely");
+        }
+        finally {
+            Environment.SetEnvironmentVariable("LOCALAPPDATA",previous);
+            if ((File.GetAttributes(temp) & FileAttributes.ReparsePoint)==0) Directory.Delete(temp,true);
+        }
+        Click("Back"); Check(!menu.InModels && Control<TextBox>("Query").Text=="xing","Back to providers keeps original query");
+        Click("Add"); Control<TextBox>("ProviderName").Text="Черновик"; update();
+        Check(menu.InForm && Control<TextBox>("ProviderName").Text=="Черновик","Background updates do not reset provider input");
+        Control<TextBox>("Endpoint").Text="https://example.invalid/v1"; Click("Save"); update();
+        Check(!Control<Button>("Save").IsEnabled && last.Contains("add"),"Monitor frame does not release pending provider edit");
+        Open(false);state.rows=new[]{gateway,custom,builtin}; update(); Click("OpenModels"); Capture("models-light");
+        Click("Changes"); Capture("changes-light");
+        state.events=new CatalogChange[0]; update(); Capture("changes-empty");
+        Check(rows.Children.Count==1 && rows.Children[0] is TextBlock,"First comparison explained");
+        Click("Catalogs"); state.message="Не удалось сохранить настройки или историю.";
+        state.rows=Enumerable.Range(0,20).Select(i => new CatalogRow {key="gateway"+i, name=new string('Я',80), source="http"}).ToArray();
+        update(); Capture("models-many");
+        Check(Control<ScrollViewer>("ModelScroll").ScrollableHeight>0 && Control<TextBlock>("PollNotice").Text==state.message,"Small-screen scrolling and safe error");
+        Click("Back"); Click("OpenUpdates"); update();
+        Check(menu.InUpdates && !menu.InModels,"Monitor does not replace updates"); Click("Back");
+    }
+
     private static void Run()
     {
         Check(!Anchor.IsClient(50,50) && Anchor.IsClient(1920,1032),"Ignore Electron utility windows");
@@ -301,6 +398,7 @@ internal static class MenuTests
         Check(Control<Button>("Refresh").IsEnabled, "Allow retry");
         UpdateTests();
         CatalogTests();
+        ModelTests();
         menu.Window.Close();
     }
     [STAThread]
@@ -308,6 +406,6 @@ internal static class MenuTests
     {
         images = args.Length > 0 ? args[0] : "";
         try { Run(); Console.WriteLine("Native checks passed: " + checks); return 0; }
-        catch (Exception e) { Console.Error.WriteLine(e.GetType().Name + " after " + checks + " checks at " + e.StackTrace); return 1; }
+        catch (Exception e) { Console.Error.WriteLine(e.GetType().Name + " after " + checks + " checks " + (e.GetType()==typeof(Exception) ? e.Message : "") + " at " + e.StackTrace); return 1; }
     }
 }
