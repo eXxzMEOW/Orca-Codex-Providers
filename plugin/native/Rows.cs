@@ -12,6 +12,7 @@ public sealed class ProviderRow
     public string id { get; set; }
     public string name { get; set; }
     public string detail { get; set; }
+    public string revision { get; set; }
     public bool active { get; set; }
     public bool blocked { get; set; }
 }
@@ -39,7 +40,7 @@ internal sealed partial class MenuView
             "#3274B7","#F0F4F8","#E8F7F1","#087553","#107455","#FFFFFF","#B03626"
         };
         for (int i = 0; i < keys.Length; i++) Window.Resources[keys[i]] = ColorBrush(values[i]);
-        foreach (var button in new[] { Save, Get<Button>("Install"), Get<Button>("SaveModelKey") })
+        foreach (var button in new[] { Save, Get<Button>("Install"), Get<Button>("SaveModelKey"), Get<Button>("ChatAccept") })
             button.Resources["Hover"] = ColorBrush(dark ? "#99EACF" : "#0B644B");
         foreach (Control input in new Control[] {Query, Name, Endpoint, Key, Get<TextBox>("Minutes"), Get<TextBox>("ModelQuery"), Get<PasswordBox>("ModelKey")})
         {
@@ -83,11 +84,11 @@ internal sealed partial class MenuView
             TextTrimming = TextTrimming.CharacterEllipsis});
         Grid.SetColumn(text, 1);
         grid.Children.Add(text);
-        if (row.active || row.blocked)
+        if (row.active || row.blocked || editable)
         {
             var icon = new Path {
-                Data = Geometry.Parse(row.blocked ? "M8,2 L8,10 M8,14 L8,14.1" : "M2,8 L6.3,12.2 L14,3.8"),
-                Stroke = Ink(row.blocked ? "Problem" : "Accent"), StrokeThickness = 2,
+                Data = Geometry.Parse(row.blocked ? "M8,2 L8,10 M8,14 L8,14.1" : row.active ? "M2,8 L6.3,12.2 L14,3.8" : "M6,3.5 L10.5,8 L6,12.5"),
+                Stroke = Ink(row.blocked ? "Problem" : row.active ? "Accent" : "Muted"), StrokeThickness = row.active || row.blocked ? 2 : 1.5,
                 StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
                 Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
             };
@@ -97,10 +98,10 @@ internal sealed partial class MenuView
         var button = new Button {
             Style = (Style)Window.Resources["Row"], Content = grid, DataContext = row,
             IsEnabled = !row.blocked && (editable || row.active), Tag = row.active ? "active" : "",
-            ToolTip = row.name + "\n" + row.detail
+            ToolTip = row.name + "\n" + row.detail + (row.blocked ? "" : "\nВыбрать действие")
         };
-        AutomationProperties.SetName(button, row.name + (row.active ? ", выбран" : "") + ", " + row.detail);
-        button.Click += delegate { Choose(row); };
+        AutomationProperties.SetName(button, row.name + (row.active ? ", по умолчанию" : "") + ", " + row.detail);
+        button.Click += delegate { if (button.IsEnabled) InspectChat(row); };
         return button;
     }
 

@@ -69,6 +69,21 @@
       <Setter Property="FontSize" Value="12"/><Setter Property="Height" Value="30"/>
       <Setter Property="Padding" Value="6,2"/>
     </Style>
+    <Style x:Key="ChatAction" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="MinHeight" Value="37"/>
+      <Setter Property="Padding" Value="9,6"/>
+      <Setter Property="ContentTemplate">
+        <Setter.Value>
+          <DataTemplate>
+            <Grid>
+              <Path Style="{StaticResource Glyph}" HorizontalAlignment="Left" Stroke="{DynamicResource Muted}"
+                    Data="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}"/>
+              <TextBlock Text="{Binding}" Margin="29,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </Grid>
+          </DataTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="Choice" TargetType="CheckBox">
       <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="VerticalContentAlignment" Value="Center"/>
@@ -145,7 +160,7 @@
       <Grid Margin="15,11,8,0">
         <StackPanel x:Name="ListHeading">
           <TextBlock Text="Провайдер Codex" Style="{StaticResource Heading}"/>
-          <TextBlock x:Name="Subtitle" Text="Для новых чатов" Style="{StaticResource Hint}" Margin="0,1,0,0"/>
+          <TextBlock x:Name="Subtitle" Text="По умолчанию для новых чатов" Style="{StaticResource Hint}" Margin="0,1,0,0"/>
         </StackPanel>
         <StackPanel x:Name="FormHeading" Visibility="Collapsed" Orientation="Horizontal" Margin="-6,0,0,0">
           <Button x:Name="Back" Style="{StaticResource IconButton}" ToolTip="К списку" AutomationProperties.Name="К списку">
@@ -181,6 +196,44 @@
           <TextBlock x:Name="Empty" Style="{StaticResource Hint}" Text="Загрузка…" HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Grid>
         <TextBlock x:Name="Locked" Style="{StaticResource Hint}" Visibility="Collapsed" Text="Выбор заблокирован в настройках Codex" Margin="16,7,16,2" TextWrapping="Wrap"/>
+      </StackPanel>
+      <StackPanel x:Name="ChatActions" Margin="7,10,7,10" Visibility="Collapsed">
+        <Border Margin="6,0,6,6" Background="{DynamicResource Field}" CornerRadius="8" Padding="10,8">
+          <Grid>
+            <ContentControl x:Name="ChatTile" HorizontalAlignment="Left" VerticalAlignment="Center" Focusable="False"/>
+            <StackPanel Margin="37,0,0,0">
+              <TextBlock x:Name="ChatName" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+              <TextBlock x:Name="ChatAddress" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+          </Grid>
+        </Border>
+        <Button x:Name="ChatDefault" Style="{StaticResource ChatAction}" Tag="M2,8 L6.3,12.2 L14,3.8"/>
+        <Border Height="1" Background="{DynamicResource Line}" Margin="8,5,8,8"/>
+        <TextBlock x:Name="ChatProject" Style="{StaticResource Hint}" Margin="10,0,10,4" TextTrimming="CharacterEllipsis"/>
+        <Button x:Name="ChatTab" Content="Новый чат во вкладке" Style="{StaticResource ChatAction}" Tag="M2,3 H14 V13 H2 Z M5.3,8 H10.7 M8,5.3 V10.7"/>
+        <Button x:Name="ChatWindow" Content="Новый чат в отдельном окне" Style="{StaticResource ChatAction}" Tag="M6,2 H14 V10 H6 Z M3,6 H2 V14 H10 V13"/>
+        <Button x:Name="ChatContinue" Content="Продолжить с историей…" Style="{StaticResource ChatAction}" Tag="M3,13 V3 M3,9 C3,5 12,10 12,4 M9,5 L12,2 L15,5"/>
+        <TextBlock x:Name="ChatCurrent" Style="{StaticResource Hint}" Margin="10,5,10,0" TextWrapping="Wrap"/>
+        <TextBlock x:Name="ChatHint" Style="{StaticResource Hint}" Margin="10,5,10,2" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+      </StackPanel>
+      <StackPanel x:Name="ChatConfirmation" Margin="16,9,16,15" Visibility="Collapsed">
+        <TextBlock x:Name="TransferProject" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+        <Border Background="{DynamicResource Field}" CornerRadius="8" Padding="12,9" Margin="0,10,0,11">
+          <StackPanel>
+            <TextBlock x:Name="TransferChat" Style="{StaticResource Hint}"/>
+            <TextBlock x:Name="TransferFrom" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,0"/>
+            <Border Height="1" Background="{DynamicResource Line}" Margin="0,9"/>
+            <TextBlock Text="Новая вкладка" Style="{StaticResource Hint}"/>
+            <TextBlock x:Name="TransferTo" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+          </StackPanel>
+        </Border>
+        <TextBlock Text="Со следующим сообщением выбранный провайдер может получить историю разговора и контекст проекта." TextWrapping="Wrap"/>
+        <TextBlock Text="Исходный чат останется без изменений." TextWrapping="Wrap" Style="{StaticResource Hint}" Margin="0,6,0,0"/>
+        <Grid Margin="0,15,0,0">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Button x:Name="ChatCancel" Content="Отмена" Padding="11,5" HorizontalContentAlignment="Center" Margin="0,0,8,0"/>
+          <Button x:Name="ChatAccept" Content="Создать продолжение" Style="{StaticResource ActionButton}" Grid.Column="1"/>
+        </Grid>
       </StackPanel>
       <StackPanel x:Name="Editor" Margin="15,0,15,0" Visibility="Collapsed">
         <TextBlock Style="{StaticResource Hint}" Text="Для сервисов с поддержкой Responses API" Margin="1,6,0,1"/>

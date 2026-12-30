@@ -68,14 +68,15 @@ internal sealed class Program
         {
             view = new MenuView(Send, () => Hide());
             view.Window.Deactivated += delegate {
-                if (!visible || view.InForm || view.InAccess) return;
+                // Creating or moving the new tab can itself focus the Orca window.
+                if (!visible || view.InForm || view.InAccess || view.ChatRunning) return;
                 // Finish Windows' activation change before hiding the popup.
                 // A delayed event from a previous opening must not hide a new one.
                 var opened = anchor;
                 statusClickPending = opened.OverStatusBar();
                 app.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => {
                     if (opened != anchor) return;
-                    if (visible && !view.Window.IsActive && !view.InForm && !view.InAccess) Hide(statusClickPending);
+                    if (visible && !view.Window.IsActive && !view.InForm && !view.InAccess && !view.ChatRunning) Hide(statusClickPending);
                     statusClickPending = false;
                 }));
             };
@@ -124,6 +125,7 @@ internal sealed class Program
     private int Run()
     {
         idle.Tick += delegate { app.Shutdown(); };
+        idle.Start();
         app.DispatcherUnhandledException += (sender, e) => { e.Handled = true; app.Shutdown(2); };
         Thread thread = new Thread(Read) { IsBackground = true };
         thread.Start();

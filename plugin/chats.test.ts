@@ -24,7 +24,7 @@ function lab() {
     latestTurn:{turn:{turnId,state:'completed',outcome:'success'}},actionablePromptIds:[],queuedMessages:[]};
   const original={id:threadId,cwd,ephemeral:false,status:{type:'notLoaded'},modelProvider:'alpha',forkedFromId:null};
   const threads:any=new Map([[threadId,original]]);
-  const calls:any[]=[], frames:any[]=[],commands:Record<string,Function>={};
+  const calls:any[]=[], frames:any[]=[], statuses:any[]=[],commands:Record<string,Function>={};
   const fault:any={};
   let created='',forked='',seed='',server='';
   const host={
@@ -95,8 +95,11 @@ function lab() {
   });
   let input:(x:any)=>void;
   const connect=async()=>{if(fault.connect)throw Error('private connection error');return host;};
-  const worker=createController({host:{call:async()=>{}},commands:{register:(id:string,cmd:Function)=>{commands[id]=cmd;}}},
-    {run,connect,file:null,launch:(listener:any)=>{input=listener;return {send:(f:any)=>frames.push(f),close(){}};}});
+  const worker=createController({host:{call:async(_:string,status:any)=>{statuses.push(status);}},commands:{register:(id:string,cmd:Function)=>{commands[id]=cmd;}}},
+    {run,connect,file:null,launch:(listener:any)=>{
+      fault.onLaunch?.();input=listener;
+      return {send:(f:any)=>frames.push(f),close(){}};
+    }});
   const emit=(op:string,args:any={})=>input({op,viewId:1,actionId:1,...args});
   const open=async()=>{
     await worker.start();commands['choose-provider']();await worker.idle();
@@ -106,9 +109,81 @@ function lab() {
   };
   const consent=()=>{emit('chat-confirm');return frames.at(-1).challenge;};
   const count=(method:string)=>calls.filter(c=>c.method===method).length;
-  return {host,connect,run,worker,commands,emit,open,consent,count,frames,calls,list,target,worktree,main,windows,group,tabs,history,fault,
+  return {host,connect,run,worker,commands,emit,open,consent,count,frames,statuses,calls,list,target,worktree,main,windows,group,tabs,history,fault,
     sessionId,threadId,turnId,created:()=>created,forked:()=>forked};
 }
+
+test('Capture the tab before starting WPF, and skip launch when the opening was cancelled',async()=>{
+  const f=lab();let launches=0;
+  f.fault.onLaunch=()=>{launches++;f.main.focused=false;};
+  await f.worker.start();
+  f.commands['choose-provider']();f.commands['choose-provider']();await f.worker.idle();
+  assert.equal(launches,0);assert.equal(f.frames.length,0);
+  f.commands['choose-provider']();await f.worker.idle();
+  assert.equal(launches,1);assert.equal(f.frames[0].viewId,2);
+  const target=f.frames[0].rows.find((row:any)=>row.id==='beta');
+  f.emit('chat-inspect',{viewId:2,id:target.id,revision:target.revision});await f.worker.idle();
+  assert.equal(f.frames.at(-1).info.canContinue,true);
+  assert.equal(f.frames.at(-1).info.conversation,f.sessionId.slice(-8));
+  f.worker.dispose();
+});
+
+test('A failed WPF launch stays visible through list refresh until the menu reopens',async()=>{
+  const f=lab();let launches=0;
+  f.fault.onLaunch=()=>{if(++launches===1)throw Error('private launch error');};
+  await f.worker.start();
+  f.commands['choose-provider']();await f.worker.idle();
+  assert.equal(f.frames.length,0);assert.equal(f.statuses.at(-1).icon,'warning');
+  await f.commands['refresh-providers']();
+  assert.equal(f.statuses.at(-1).tooltip.includes('Не удалось открыть меню'),true);
+  assert.equal(JSON.stringify(f.statuses).includes('private'),false);
+  f.commands['choose-provider']();await f.worker.idle();
+  assert.equal(launches,2);assert.equal(f.frames[0].op,'open');assert.equal(f.frames[0].viewId,2);
+  assert.equal(f.statuses.at(-1).icon,'plug');
+  assert.equal(f.count('modelProvider/default/set')+f.count('agentSession.create'),0);
+  f.worker.dispose();
+});
+
+test('An unfocused window cannot donate history until a new focused opening and consent',async()=>{
+  const f=lab();f.main.focused=false;
+  const rejected=await f.open();
+  assert.equal(rejected.info.canContinue,false);assert.equal(rejected.info.canStart,false);
+  f.main.focused=true;
+  f.emit('chat-confirm');f.emit('chat-run',{action:'continue'});await f.worker.idle();
+  assert.equal(f.count('agentSession.history')+f.count('thread/fork')+f.count('agentSession.create'),0);
+  f.emit('dismissed');f.commands['choose-provider']();await f.worker.idle();
+  const row=f.frames[0].rows.find((r:any)=>r.id==='beta');
+  const inspect=(actionId:number)=>f.emit('chat-inspect',{viewId:2,actionId,id:row.id,revision:row.revision});
+  inspect(1);await f.worker.idle();assert.equal(f.frames.at(-1).info.canContinue,true);
+  f.emit('chat-confirm',{viewId:2});const cancelled=f.frames.at(-1).challenge;
+  f.emit('chat-cancel',{viewId:2});inspect(2);await f.worker.idle();
+  f.emit('chat-confirm',{viewId:2,actionId:2});const fresh=f.frames.at(-1).challenge;
+  assert.equal(!!cancelled && !!fresh && cancelled!==fresh,true);
+  f.emit('chat-run',{viewId:2,action:'continue',challenge:cancelled});await f.worker.idle();
+  assert.equal(f.count('thread/fork')+f.count('agentSession.create'),0);
+  f.emit('chat-run',{viewId:2,actionId:2,action:'continue',challenge:fresh});await f.worker.idle();
+  assert.equal(f.frames.at(-1).op,'chat-done');assert.equal(f.count('agentSession.create'),1);
+  assert.equal(f.count('modelProvider/default/set'),0);f.worker.dispose();
+});
+
+test('Legacy commands select only their expected endpoints without launching chat actions',async()=>{
+  const f=lab();
+  const shortcuts=[['use-primary','xingchi','https://api.xingchiapi.com/v1'],
+    ['use-agentrouter','agentrouter','https://agentrouter.org/v1']];
+  for(const [,id,baseUrl] of shortcuts)f.list.data.push({...f.list.data[0],id,name:id,baseUrl});
+  await f.worker.start();
+  for(const [command,id] of shortcuts){
+    const row=f.list.data.find(p=>p.id===id)!;
+    const original=row.baseUrl, active=f.list.defaultProviderId;
+    row.baseUrl+='/different';await f.commands[command]();
+    assert.equal(f.list.defaultProviderId,active);
+    row.baseUrl=original;await f.commands['refresh-providers']();await f.commands[command]();
+    assert.equal(f.list.defaultProviderId,id);
+  }
+  assert.equal(f.count('modelProvider/default/set'),2);assert.equal(f.frames.length,0);
+  assert.equal(f.count('window.list')+f.count('thread/fork')+f.count('agentSession.create'),0);
+  f.worker.dispose();
+});
 
 test('History needs a fresh explicit confirmation and cancel or stale replies produce no writes',async()=>{
   for(const mode of ['skip','cancel','wrong','old-view','repeat-inspect']){

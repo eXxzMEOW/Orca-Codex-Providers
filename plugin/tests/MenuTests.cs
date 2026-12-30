@@ -22,9 +22,9 @@ internal static partial class MenuTests
     private static int dismissed;
     private static int checks;
     private static readonly ProviderRow[] demo = {
-        new ProviderRow {id="xingchi",name="Xingchiapi",detail="api.xingchiapi.com",active=true},
-        new ProviderRow {id="agentrouter",name="AgentRouter",detail="agentrouter.org"},
-        new ProviderRow {id="openai",name="OpenAI",detail="Встроенный провайдер"}
+        new ProviderRow {id="xingchi",name="Xingchiapi",detail="api.xingchiapi.com",active=true,revision="r1"},
+        new ProviderRow {id="agentrouter",name="AgentRouter",detail="agentrouter.org",revision="r2"},
+        new ProviderRow {id="openai",name="OpenAI",detail="Встроенный провайдер",revision="r3"}
     };
     private static T Control<T>(string id) where T : FrameworkElement { return (T)menu.Window.FindName(id); }
     private static void Click(string id) { Control<Button>(id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
@@ -352,15 +352,18 @@ internal static partial class MenuTests
         Check(rows.Children.Count == 3, "All providers");
         Check((string)((Button)rows.Children[0]).Tag == "active", "Active marker");
         ((Button)rows.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(dismissed == 1 && last == null, "Repeated click");
+        Check(dismissed == 0 && menu.InChat && last.Contains("chat-inspect") && !Control<Button>("ChatDefault").IsEnabled, "Actions for current default");
+        Click("Back");
         query.Text = "ROUTER .org";
         Check(rows.Children.Count == 1, "Search name and domain");
         Capture("menu-search");
         Check(((FrameworkElement)menu.Window.Content).DesiredSize.Height == initialHeight, "Stable search position");
         ((Button)rows.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(last.Contains("choose") && last.Contains("agentrouter"), "Selected id");
-        menu.Receive(new Frame {op="done"});
-        Check(dismissed == 2, "Close after verification");
+        Check(last.Contains("chat-inspect") && last.Contains("agentrouter") && last.Contains("r2"), "Selected id and revision");
+        Click("ChatDefault");
+        Check(menu.ChatRunning && last.Contains("chat-run") && last.Contains("default"), "Explicit default choice");
+        menu.Receive(new Frame {op="chat-done", actionId=2});
+        Check(dismissed == 1, "Close after verification");
         Open(true);
         query.Text = "missing";
         Check(rows.Children.Count == 0 && Control<TextBlock>("Empty").Visibility == Visibility.Visible, "Empty result");
@@ -437,6 +440,7 @@ internal static partial class MenuTests
         UpdateTests();
         CatalogTests();
         ModelTests();
+        ChatTests();
         menu.Window.Close();
     }
     [STAThread]

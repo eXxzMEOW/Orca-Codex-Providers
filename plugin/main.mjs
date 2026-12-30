@@ -23,6 +23,22 @@ const problems = new Map([
 const describe = error => problems.get(error?.message) || 'Не удалось получить список Codex. Повторите обновление.';
 const inputErrors = new Set(['name','duplicate','url','path','protection']);
 
+function deferMenu(launch, onInput, onExit) {
+  // Even starting a GUI process can affect foreground ownership on Windows.
+  // Wait for the bound open frame, even if a model update arrives first.
+  let popup;
+  return {
+    send(frame) {
+      if (!popup && frame.op === 'open') {
+        try { popup = launch(onInput,onExit); }
+        catch { onExit(true); return; }
+      }
+      popup?.send(frame);
+    },
+    close() { popup?.close(); }
+  };
+}
+
 function startMenu(onInput, onExit) {
   const child = spawn(menuExe, [], { cwd:dirname(menuExe), env:environment(), shell:false,
     windowsHide:false, stdio:['pipe','pipe','ignore'] });
@@ -53,7 +69,8 @@ function startMenu(onInput, onExit) {
 
 export function createController(orca, { run = withCodex, save = storeKey, launch = startMenu, file = config, models, connect } = {}) {
   let state, menu, debounce, watch, ignoreStatusUntil = 0, visible = false, alive = true;
-  let queue = Promise.resolve(), viewId = 0, listFailed = false, detail, chats, opening = false;
+  let queue = Promise.resolve(), viewId = 0, detail, chats, opening = false;
+  let listFailed = false, menuFailed = false;
   const enqueue = task => queue = queue.then(task,task);
   // Keep all names in the worker. Only the open catalog needs its full list.
   function menuMonitor(view = monitor?.view()) {
@@ -64,7 +81,10 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
   const publish = async (failed = false) => {
     if (!alive) return;
     listFailed = failed;
-    await orca.host.call('statusBar.update', statusItem(state, failed, monitor?.view())).catch(() => {});
+    // The refresh queued by open() can finish after WPF fails to launch.
+    const status = statusItem(state, failed || menuFailed, monitor?.view());
+    if (menuFailed) status.tooltip = describe(Error('menu'));
+    await orca.host.call('statusBar.update', status).catch(() => {});
   };
   const monitor = models && createModelMonitor({ ...models, list:()=>run(listProviders), onChange:view => {
     if (!alive) return;
@@ -125,7 +145,7 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
     if (sameClick) return;
     try {
       if (!menu) {
-        const instance = launch(input => {
+        const instance = deferMenu(launch, input => {
           if (!alive || menu !== instance) return;
           if (input.op === 'dismissed') {
             if (input.viewId !== viewId) return;
@@ -153,7 +173,8 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
           if (menu !== instance) return;
           menu = undefined;
           if (alive && failed && visible) {
-            void orca.host.call('statusBar.update', {...statusItem(state,true),tooltip:describe(Error('menu'))}).catch(() => {});
+            menuFailed = true;
+            void publish(listFailed);
           }
           visible = false;
         });
@@ -173,6 +194,7 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
       const present = () => {
         if (!active()) return;
         opening = false;
+        menuFailed = false;
         menu.send({op:'open',viewId,form,monitor:menuMonitor(),...(state ? menuState(state) : {})});
       };
       if (connect) {

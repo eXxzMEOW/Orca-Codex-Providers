@@ -17,6 +17,9 @@ public sealed class Frame
     public bool editable { get; set; }
     public bool form { get; set; }
     public long viewId { get; set; }
+    public long actionId { get; set; }
+    public string challenge { get; set; }
+    public ChatInfo info { get; set; }
     public ProviderRow[] rows { get; set; }
     public MonitorState monitor { get; set; }
 }
@@ -81,6 +84,7 @@ internal sealed partial class MenuView
         Save.Click += delegate { Submit(); };
         InitUpdates();
         InitModels();
+        InitChats();
         Window.PreviewKeyDown += OnKey;
     }
 
@@ -88,14 +92,14 @@ internal sealed partial class MenuView
     {
         clearMessage.Stop();
         var subtitle = Get<TextBlock>("Subtitle");
-        bool summary = !String.IsNullOrEmpty(text) && !error && !InForm;
-        subtitle.Text = summary ? text : "Для новых чатов";
+        bool summary = !String.IsNullOrEmpty(text) && !error && !InForm && !InChat;
+        subtitle.Text = summary ? text : "По умолчанию для новых чатов";
         subtitle.Foreground = Ink(summary ? "Accent" : "Muted");
         Notice.Text = summary ? "" : text ?? "";
         Show(Notice, !String.IsNullOrEmpty(Notice.Text));
         Notice.Foreground = Ink(error ? "Problem" : "Accent");
         Remeasure(Notice);
-        if (!error && !String.IsNullOrEmpty(text)) clearMessage.Start();
+        if (!error && !ChatRunning && !String.IsNullOrEmpty(text)) clearMessage.Start();
     }
 
     private void Busy(bool on)
@@ -110,6 +114,7 @@ internal sealed partial class MenuView
     {
         StopUpdates();
         ResetModels();
+        ClearChat();
         Busy(false);
         Message(null);
         Key.Clear(); Name.Clear(); Endpoint.Clear(); SelectNew.IsChecked = false;
@@ -120,6 +125,7 @@ internal sealed partial class MenuView
 
     internal void FocusInput()
     {
+        if (InChat) { FocusChat(); return; }
         if (InModels) { FocusModels(); return; }
         if (InUpdates) { Back.Focus(); return; }
         var box = InForm ? Name : Query;
@@ -129,7 +135,13 @@ internal sealed partial class MenuView
 
     private void GoBack()
     {
-        if (InAccess) Page("catalog");
+        if (InChat) {
+            var row = target;
+            bool returnToActions = Confirming;
+            LeaveChat();
+            if (returnToActions && row != null) InspectChat(row); else Page("list");
+        }
+        else if (InAccess) Page("catalog");
         else if (InCatalog) Page("models");
         else Page("list");
     }
@@ -141,14 +153,16 @@ internal sealed partial class MenuView
         Get<ScrollViewer>("Viewport").ScrollToTop();
         Message(null);
         if (!show) { Key.Clear(); Name.Clear(); Endpoint.Clear(); SelectNew.IsChecked = false; }
-        Get<TextBlock>("PageTitle").Text = show ? "Новый провайдер" : page == "updates" ? "Обновления" :
+        Get<TextBlock>("PageTitle").Text = page == "actions" ? "Выберите действие" : page == "confirm" ? "Продолжить чат?" :
+            show ? "Новый провайдер" : page == "updates" ? "Обновления" :
             page == "access" ? "Ключ для /models" : page == "catalog" ? "Каталог моделей" : "Модели";
         Show(Editor, show); Show(Save, show); Show(Get<StackPanel>("FormHeading"), !list);
         Show(Get<StackPanel>("ListHeading"), list); Show(Refresh, list || page == "updates");
         Show(Get<StackPanel>("Chooser"), list); Show(Get<StackPanel>("Footer"), list);
         Show(Get<StackPanel>("Updates"), page == "updates");
+        ChatPage(page);
         ModelPage(page);
-        Remeasure(Get<StackPanel>("ListHeading"));
+        Remeasure(list ? (FrameworkElement)Get<StackPanel>("ListHeading") : Get<TextBlock>("PageTitle"));
         FocusInput();
         if (InUpdates) LoadReleases();
     }
@@ -157,9 +171,11 @@ internal sealed partial class MenuView
     {
         if (frame.op == "open") {
             Reset();
+            viewId = frame.viewId; actionId = 0;
             all = new ProviderRow[0]; ready = false; editable = false;
             Page(frame.form ? "add" : "list");
         }
+        if (frame.op != null && frame.op.StartsWith("chat-", StringComparison.Ordinal)) { ReceiveChat(frame); return; }
         if (frame.monitor != null) UpdateMonitor(frame.monitor);
         if (frame.op == "monitor") return;
         // A fresh list follows the cached one on every open. Do not replace a
@@ -168,11 +184,15 @@ internal sealed partial class MenuView
         if (frame.rows != null) {
             redraw |= !ready || editable != frame.editable || all.Length != frame.rows.Length ||
                 all.Where((p,i) => p.id != frame.rows[i].id || p.name != frame.rows[i].name ||
-                    p.detail != frame.rows[i].detail || p.active != frame.rows[i].active || p.blocked != frame.rows[i].blocked).Any();
+                    p.detail != frame.rows[i].detail || p.active != frame.rows[i].active || p.blocked != frame.rows[i].blocked ||
+                    p.revision != frame.rows[i].revision).Any();
+            bool stale = InChat && !busy && target != null && (editable != frame.editable ||
+                !frame.rows.Any(p => p.id == target.id && p.revision == target.revision && !p.blocked));
             all = frame.rows; editable = frame.editable; ready = true;
+            if (stale) ChatError("Провайдер изменился. Выберите его заново.");
         }
         if (redraw) RenderRows();
-        if (frame.op == "list" || frame.op == "open" || InUpdates || InModels) return;
+        if (frame.op == "list" || frame.op == "open" || InUpdates || InModels || InChat) return;
         Busy(false);
         switch (frame.op)
         {
@@ -192,18 +212,10 @@ internal sealed partial class MenuView
 
     private void RefreshPage()
     {
-        if (busy || InForm) return;
+        if (busy || InForm || InChat) return;
         if (InModels) { CheckModels(); return; }
         if (InUpdates) { if (Refresh.IsEnabled) LoadReleases(); return; }
         Busy(true); Message("Обновление…"); send(new { op = "refresh" });
-    }
-
-    private void Choose(ProviderRow row)
-    {
-        if (busy || row.blocked) return;
-        if (row.active) { close(); return; }
-        if (!editable) return;
-        Busy(true); Message("Переключение…"); send(new { op = "choose", id = row.id });
     }
 
     private void Submit()
@@ -230,11 +242,12 @@ internal sealed partial class MenuView
         if (e.Key == KeyCode.Escape) {
             if (busy) close();
             else if (InCatalog && !InAccess && modelQuery.Text.Length > 0) { modelQuery.Clear(); modelQuery.Focus(); }
-            else if (InForm || InUpdates || InModels) GoBack();
+            else if (InForm || InUpdates || InModels || InChat) GoBack();
             else if (Query.Text.Length > 0) { Query.Clear(); Query.Focus(); }
             else close();
         }
         else if (busy) return;
+        else if (InChat) { if (!ChatKeyDown(e.Key, e.IsRepeat)) return; }
         else if (InForm) {
             if (e.Key != KeyCode.Enter || Keyboard.FocusedElement is Button) return;
             Submit();
@@ -244,8 +257,8 @@ internal sealed partial class MenuView
         else if (InUpdates) return;
         else if (e.Key == KeyCode.F && Keyboard.Modifiers == ModifierKeys.Control) { Query.Focus(); Query.SelectAll(); }
         else if (e.Key == KeyCode.Down || e.Key == KeyCode.Up) { Query.Focus(); MoveCursor(e.Key == KeyCode.Down ? 1 : -1); }
-        else if (e.Key == KeyCode.Enter && Query.IsKeyboardFocused && filtered.Length > 0) {
-            Choose(filtered[cursor >= 0 ? cursor : 0]);
+        else if (e.Key == KeyCode.Enter && FocusManager.GetFocusedElement(Window) == Query && filtered.Length > 0) {
+            InspectChat(filtered[cursor >= 0 ? cursor : 0]);
         }
         else return;
         e.Handled = true;
