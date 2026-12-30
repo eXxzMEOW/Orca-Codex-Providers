@@ -25,6 +25,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Test-Project.ps1
 | Кнопка, команды и подключение worker | [orca-plugin.json](../plugin/orca-plugin.json), [main.mjs](../plugin/main.mjs) |
 | Получение списка, правила выбора и валидация | [providers.mjs](../plugin/providers.mjs) |
 | Запуск Codex, обмен JSON по stdio, хранение защищённых данных | [runtime.mjs](../plugin/runtime.mjs) |
+| Проверка маршрута чата, пустой ход и продолжение через app-server | [threads.mjs](../plugin/threads.mjs), [тесты отказов](../plugin/threads.test.ts), [проверка двух маршрутов](../plugin/tests/threads.mjs) |
 | Опрос и история моделей, защищённый GET, настройки и просмотр | [providers.mjs](../plugin/providers.mjs), [runtime.mjs](../plugin/runtime.mjs), [Catalog.cs](../plugin/native/Catalog.cs), [WindowsCatalog.cs](../plugin/native/WindowsCatalog.cs), [ModelView.cs](../plugin/native/ModelView.cs) |
 | Список GitHub Releases, проверка EXE и экран обновлений | [Releases.cs](../plugin/native/Releases.cs), [UpdateView.cs](../plugin/native/UpdateView.cs) |
 | Окно, тема, привязка к Orca, ввод и строки | [Menu.xaml](../plugin/native/Menu.xaml), [MenuView.cs](../plugin/native/MenuView.cs), [Rows.cs](../plugin/native/Rows.cs), [Anchor.cs](../plugin/native/Anchor.cs), [Program.cs](../plugin/native/Program.cs) |
@@ -37,6 +38,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Test-Project.ps1
 Worker вызывает `modelProvider/list`. Перед переключением он проверяет текущую запись и `canChangeDefault`, вызывает `modelProvider/default/set` и снова запрашивает список. При добавлении `config/value/write` создаёт отдельную запись с новым ID вида `orca_<32 hex>`. Смена по умолчанию выполняется только после сохранения и проверки записи, если пользователь отметил соответствующее поле.
 
 Для подключения с ключом форма WPF передаёт только защищённые данные. Codex получает путь к программе авторизации и идентификатор. Программа и файлы DPAPI в `%LOCALAPPDATA%\Codex-AgentRouter\Providers` должны переживать обновления плагина. При тайм-ауте записи результат может быть неизвестен. Сохранённый ключ нельзя автоматически удалять, пока не подтверждено отсутствие записи.
+
+### Независимые потоки Codex
+
+В обычную проверку входит [сквозной тест](../plugin/tests/threads.mjs) с отдельным домом Codex, тестовым проектом и двумя маршрутами на локальном HTTP. Он сверяет отсутствие вызовов при открытии, содержимое первого хода по тестовым меткам, смену модели в продолжении и сохранность исходного чата. Проверка выполняет явные тестовые запросы только в своём временном профиле.
+
+Перед созданием ветки сверяем `modelProvider/list`, `config/read` для каталога проекта и `configRequirements/read`. В памяти остаются ревизии слоёв настроек и сведения о провайдерах. При смене профиля, адреса, способа входа, ограничений или последнего завершённого хода нужно заново выбрать действие. Для продолжения используем `lastTurnId` в `thread/fork`. Из источника читаем только метаданные потока и хода.
+
+Для новой вкладки Codex 0.180.0 завершает пустой ход со случайным ID провайдера из параметров `thread/start`. Одноразовый HTTP-обработчик на `127.0.0.1` принимает один POST по случайному пути, отбрасывает тело и отвечает пустым массивом. Служебный поток создаётся в том же проекте. После проверки пустого хода и создания ветки сам Codex архивирует служебный поток. При запрете произвольного провайдера новый чат этим способом недоступен. Содержимое ветки, маршрут и исходный поток проверяем повторно через новый app-server. При отказе запись в Codex может сохраниться, автоматически повторять операцию нельзя.
 
 ### Авторизация каталогов с 2.3.0
 

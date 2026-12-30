@@ -10,6 +10,7 @@ import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {environment, withCodex, storeKey, probeModels, modelStorage} from '../runtime.mjs';
 import {listProviders, selectProvider, addProvider, catalogRequest, catalogSource, createModelMonitor} from '../providers.mjs';
 import {createController} from '../main.mjs';
+import {testThreads} from './threads.mjs';
 
 const temp = resolve(tmpdir());
 const dir = await mkdtemp(join(temp, 'OrcaProviderTest-'));
@@ -175,7 +176,9 @@ try {
   check(!JSON.stringify([frames,status]).includes(key) && !JSON.stringify([frames,status]).includes(blob),'no token in menu');
   const end=await run(call=>selectProvider(call,initial.active));
   check(end.rows.length===initial.rows.length+2 && end.current.id===initial.active,'original plus two test entries');
-  console.log('Integration checks passed:',checks,'(temporary Codex home, DPAPI, loopback Responses API, switch and refresh)');
+  controller.dispose(); controller=undefined;
+  await testThreads(dir,check);
+  console.log('Integration checks passed:',checks,'(temporary Codex, DPAPI, loopback, switch, refresh and chat routes)');
 } catch (e) {
   console.error('Integration failed after',checks,'checks:',/^[a-z A-Z]{1,60}$/.test(e.message) ? e.message : 'unexpected failure');
   process.exitCode=1;
