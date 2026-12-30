@@ -87,7 +87,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Path Data="M 9,1 L 16,4 V 9 Q 16,15 9,18 Q 2,15 2,9 V 4 Z M 5.8,9 L 8,11.1 12.5,6.7" Stroke="#536B80" StrokeLineJoin="Round" StrokeThickness="1.55" VerticalAlignment="Top" Margin="1,1,10,0"/>
         <TextBlock Grid.Column="1" Foreground="#506478" TextWrapping="Wrap" FontSize="13" LineHeight="19"
-                   Text="Плагин будет работать от имени вашей учётной записи Windows. Ключи и настройки с другого компьютера не переносятся."/>
+                   Text="Плагин работает от имени вашей учётной записи Windows. Для проверки моделей Xingchiapi и AgentRouter он может использовать сохранённые здесь ключи. Ключи с другого ПК не переносятся."/>
       </Grid>
       <StackPanel x:Name="Activity" Visibility="Collapsed" Margin="0,20,0,0">
         <TextBlock x:Name="Step" FontWeight="SemiBold" Margin="0,0,0,10" />

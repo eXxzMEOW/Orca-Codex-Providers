@@ -15,8 +15,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Установка Codex Providers для Orca")]
 [assembly: AssemblyDescription("Выбор провайдеров Codex в Orca для Windows")]
 [assembly: AssemblyProduct("Codex Providers for Orca")]
-[assembly: AssemblyVersion("2.2.1.0")]
-[assembly: AssemblyFileVersion("2.2.1.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
 
 namespace ProvidersSetup
 {
