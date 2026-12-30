@@ -131,6 +131,63 @@ internal static class MenuTests
         Click("Back");
         Open(false); menu.Download=source; Click("OpenUpdates"); Capture("updates-light"); Click("Back");
     }
+    private static void CatalogTests()
+    {
+        var json = new JavaScriptSerializer();
+        var models = Catalog.Parse(json.Serialize(new { default_model="a",data=new[] {new {id="a",resolved_model="Sol"}} }), null);
+        Check(models.Single()=="a → Sol ★","Visible route and default");
+        Check(Catalog.Parse(json.Serialize(new {models=new[]{new {slug="x",display_name="Astro"}}}), null).Single()=="x (Astro)","Alternate catalog schema");
+        Check(Catalog.Parse("[]",null).Length==0,"Valid empty catalog");
+        var value = Guid.NewGuid().ToString("N");
+        foreach (var raw in new object[] {new {error="details",data=new object[0]}, new {has_more=true,data=new[]{"one"}},
+                 new {data=new[]{value}}, new {data=new[]{"sk-"+"example"}},new {data=new[]{"bad\nname"}},new {data=new[]{new {description="not id"}}}})
+        {
+            bool rejected=false;
+            try { Catalog.Parse(json.Serialize(raw),value); } catch (FormatException) { rejected=true; }
+            Check(rejected,"Reject unsafe, partial or error catalogs");
+        }
+        var entry = new CatalogRequest {id="custom",endpoint="https://example.invalid/v1"};
+        entry.key=Releases.Hash(Encoding.UTF8.GetBytes(entry.id + "\n" + entry.endpoint));
+        Check(Catalog.Endpoint(entry).AbsolutePath=="/v1/models","Append models");
+        entry.endpoint="https://other.invalid/v1"; Check(Catalog.Endpoint(entry)==null,"Check original binding");
+        foreach (var endpoint in new[] {"http://outside.invalid","https://user@example.invalid","https://example.invalid/v1?key=hidden","https://example.invalid#frag"})
+        {
+            entry.endpoint=endpoint; entry.key=Releases.Hash(Encoding.UTF8.GetBytes(entry.id + "\n" + endpoint));
+            Check(Catalog.Endpoint(entry)==null,"Unsafe URL");
+        }
+        foreach (var id in new[] {"agentrouter","xingchi"})
+        {
+            entry.id=id; entry.endpoint="https://wrong.invalid/v1";
+            entry.key=Releases.Hash(Encoding.UTF8.GetBytes(id + "\n" + entry.endpoint));
+            Check(Catalog.Endpoint(entry)==null,"Pinned legacy address");
+        }
+        string previous=Environment.GetEnvironmentVariable("LOCALAPPDATA");
+        string temp=Path.Combine(Path.GetTempPath(),"OrcaCatalogTest-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try
+        {
+            Environment.SetEnvironmentVariable("LOCALAPPDATA",temp);
+            using (var password = new System.Security.SecureString())
+            {
+                foreach (char c in value) password.AppendChar(c);
+                Catalog.SaveKey(entry.key,password);
+                Check(Catalog.HasKey(entry.key),"Per-endpoint catalog key");
+                var file=Directory.GetFiles(temp,"*.dpapi",SearchOption.AllDirectories).Single();
+                var encrypted=File.ReadAllBytes(file);
+                Check(!Encoding.ASCII.GetString(encrypted).Contains(value),"Protected monitor key");
+                var clear=ProtectedData.Unprotect(encrypted,Encoding.ASCII.GetBytes(entry.key),DataProtectionScope.CurrentUser);
+                try { Check(Encoding.ASCII.GetString(clear)==value,"Monitor key bound to endpoint"); }
+                finally { Array.Clear(clear,0,clear.Length); }
+                Catalog.SaveKey(entry.key,password); Catalog.RemoveKey(entry.key);
+                Check(!Catalog.HasKey(entry.key),"Replace and remove independent key");
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("LOCALAPPDATA",previous);
+            if ((File.GetAttributes(temp) & FileAttributes.ReparsePoint)==0) Directory.Delete(temp,true);
+        }
+    }
     private static void Run()
     {
         Check(!Anchor.IsClient(50,50) && Anchor.IsClient(1920,1032),"Ignore Electron utility windows");
@@ -243,6 +300,7 @@ internal static class MenuTests
         Capture("menu-unavailable");
         Check(Control<Button>("Refresh").IsEnabled, "Allow retry");
         UpdateTests();
+        CatalogTests();
         menu.Window.Close();
     }
     [STAThread]
