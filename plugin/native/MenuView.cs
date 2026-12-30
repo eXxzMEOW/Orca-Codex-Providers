@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Markup;
+using System.Windows.Media;
 using System.Windows.Threading;
 using KeyCode = System.Windows.Input.Key;
 
@@ -38,6 +39,17 @@ internal sealed partial class MenuView
     private T Get<T>(string id) where T : FrameworkElement { return (T)Window.FindName(id); }
     private static void Show(UIElement control, bool show) { control.Visibility = show ? Visibility.Visible : Visibility.Collapsed; }
 
+    // Nested ScrollViewers can retain the previous page's extent when WPF
+    // switches several panels in one layout pass (including a cached result).
+    private void Remeasure(FrameworkElement element)
+    {
+        while (element != null && element != Window)
+        {
+            element.InvalidateMeasure();
+            element = VisualTreeHelper.GetParent(element) as FrameworkElement;
+        }
+    }
+
     internal MenuView(Action<object> writer, Action hide)
     {
         send = writer;
@@ -60,11 +72,12 @@ internal sealed partial class MenuView
             using (var password = Key.SecurePassword) Show(Get<TextBlock>("KeyHint"), password.Length == 0);
         };
         Clear.Click += delegate { Query.Clear(); Query.Focus(); };
-        Add.Click += delegate { Form(true); };
-        Back.Click += delegate { Form(false); };
+        Add.Click += delegate { Page("add"); };
+        Back.Click += delegate { Page("list"); };
         Dismiss.Click += delegate { close(); };
-        Refresh.Click += delegate { Reload(); };
+        Refresh.Click += delegate { RefreshPage(); };
         Save.Click += delegate { Submit(); };
+        InitUpdates();
         Window.PreviewKeyDown += OnKey;
     }
 
@@ -78,6 +91,7 @@ internal sealed partial class MenuView
         Notice.Text = summary ? "" : text ?? "";
         Show(Notice, !String.IsNullOrEmpty(Notice.Text));
         Notice.Foreground = Ink(error ? "Problem" : "Accent");
+        Remeasure(Notice);
         if (!error && !String.IsNullOrEmpty(text)) clearMessage.Start();
     }
 
@@ -85,11 +99,13 @@ internal sealed partial class MenuView
     {
         busy = on;
         Refresh.IsEnabled = Rows.IsEnabled = Editor.IsEnabled = Save.IsEnabled = Add.IsEnabled = Back.IsEnabled = !on;
+        Get<Button>("OpenUpdates").IsEnabled = !on;
         Save.Content = on ? "Сохранение…" : "Добавить";
     }
 
     internal void Reset()
     {
+        StopUpdates();
         Busy(false);
         Message(null);
         Key.Clear(); Name.Clear(); Endpoint.Clear(); SelectNew.IsChecked = false;
@@ -100,20 +116,27 @@ internal sealed partial class MenuView
 
     internal void FocusInput()
     {
+        if (InUpdates) { Back.Focus(); return; }
         var box = InForm ? Name : Query;
         FocusManager.SetFocusedElement(Window, box);
         if (Window.IsActive) Keyboard.Focus(box);
     }
 
-    private void Form(bool show)
+    private void Page(string page)
     {
+        StopUpdates();
+        bool show = page == "add", list = page == "list";
         Get<ScrollViewer>("Viewport").ScrollToTop();
         Message(null);
         if (!show) { Key.Clear(); Name.Clear(); Endpoint.Clear(); SelectNew.IsChecked = false; }
-        Show(Editor, show); Show(Save, show); Show(Get<StackPanel>("FormHeading"), show);
-        Show(Get<StackPanel>("ListHeading"), !show); Show(Refresh, !show);
-        Show(Get<StackPanel>("Chooser"), !show); Show(Get<StackPanel>("Footer"), !show);
+        Get<TextBlock>("PageTitle").Text = show ? "Новый провайдер" : "Обновления";
+        Show(Editor, show); Show(Save, show); Show(Get<StackPanel>("FormHeading"), !list);
+        Show(Get<StackPanel>("ListHeading"), list); Show(Refresh, !show);
+        Show(Get<StackPanel>("Chooser"), list); Show(Get<StackPanel>("Footer"), list);
+        Show(Get<StackPanel>("Updates"), page == "updates");
+        Remeasure(Get<StackPanel>("ListHeading"));
         FocusInput();
+        if (InUpdates) LoadReleases();
     }
 
     internal void Receive(Frame frame)
@@ -121,7 +144,7 @@ internal sealed partial class MenuView
         if (frame.op == "open") {
             Reset();
             all = new ProviderRow[0]; ready = false; editable = false;
-            Form(frame.form);
+            Page(frame.form ? "add" : "list");
         }
         // A fresh list follows the cached one on every open. Do not replace a
         // button between mouse down and mouse up when the data is identical.
@@ -133,13 +156,13 @@ internal sealed partial class MenuView
             all = frame.rows; editable = frame.editable; ready = true;
         }
         if (redraw) RenderRows();
-        if (frame.op == "list" || frame.op == "open") return;
+        if (frame.op == "list" || frame.op == "open" || InUpdates) return;
         Busy(false);
         switch (frame.op)
         {
             case "done": close(); break;
             case "refreshed": Message(frame.message); FocusInput(); break;
-            case "added": Query.Clear(); Scroller.ScrollToTop(); Form(false); Message(frame.message); break;
+            case "added": Query.Clear(); Scroller.ScrollToTop(); Page("list"); Message(frame.message); break;
             case "error":
                 if (!ready) { ready = true; RenderRows(); }
                 Message(frame.message, true);
@@ -151,9 +174,10 @@ internal sealed partial class MenuView
         }
     }
 
-    private void Reload()
+    private void RefreshPage()
     {
         if (busy || InForm) return;
+        if (InUpdates) { if (Refresh.IsEnabled) LoadReleases(); return; }
         Busy(true); Message("Обновление…"); send(new { op = "refresh" });
     }
 
@@ -188,7 +212,7 @@ internal sealed partial class MenuView
     {
         if (e.Key == KeyCode.Escape) {
             if (busy) close();
-            else if (InForm) Form(false);
+            else if (InForm || InUpdates) Page("list");
             else if (Query.Text.Length > 0) { Query.Clear(); Query.Focus(); }
             else close();
         }
@@ -197,7 +221,8 @@ internal sealed partial class MenuView
             if (e.Key != KeyCode.Enter || Keyboard.FocusedElement is Button) return;
             Submit();
         }
-        else if (e.Key == KeyCode.F5 || (e.Key == KeyCode.R && Keyboard.Modifiers == ModifierKeys.Control)) Reload();
+        else if (e.Key == KeyCode.F5 || (e.Key == KeyCode.R && Keyboard.Modifiers == ModifierKeys.Control)) RefreshPage();
+        else if (InUpdates) return;
         else if (e.Key == KeyCode.F && Keyboard.Modifiers == ModifierKeys.Control) { Query.Focus(); Query.SelectAll(); }
         else if (e.Key == KeyCode.Down || e.Key == KeyCode.Up) { Query.Focus(); MoveCursor(e.Key == KeyCode.Down ? 1 : -1); }
         else if (e.Key == KeyCode.Enter && Query.IsKeyboardFocused && filtered.Length > 0) {

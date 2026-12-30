@@ -2,6 +2,9 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
@@ -49,8 +52,88 @@ internal static class MenuTests
         menu.Theme(dark);
         menu.Receive(new Frame { op="open", editable=true, rows=demo });
     }
+
+    private static readonly byte[] demoFile = Encoding.ASCII.GetBytes("example, not an installer");
+    private static readonly byte[] demoSums = Encoding.ASCII.GetBytes(Releases.Hash(demoFile) + "  " + Releases.FileName + "\n");
+    private static ReleaseAsset Asset(string tag, string name, byte[] data)
+    {
+        return new ReleaseAsset { name=name, size=data.Length, state="uploaded", digest="sha256:" + Releases.Hash(data),
+            browser_download_url=Releases.Repository + "/releases/download/" + tag + "/" + name };
+    }
+    private static ReleaseInfo Release(string tag)
+    {
+        return new ReleaseInfo { tag_name=tag, html_url=Releases.Repository + "/releases/tag/" + tag,
+            assets=new[] { Asset(tag,Releases.FileName,demoFile), Asset(tag,"SHA256SUMS",demoSums) } };
+    }
+    private static Task<byte[]> Json(object value)
+    {
+        return Task.FromResult(Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(value)));
+    }
+    private static void Reject(Func<Task<byte[]>> body, string label)
+    {
+        try { body().GetAwaiter().GetResult(); }
+        catch (ReleaseFailure) { Check(true,label); return; }
+        throw new Exception(label);
+    }
+    private static void UpdateTests()
+    {
+        var next=Release("v3.10.1"); var other=Release("v3.9.0"); var old=Release("v2.0.1");
+        var current=Release("v" + Releases.Current); var preview=Release("v4.0.0-beta.1"); preview.prerelease=true;
+        var draft=Release("v4.1.0"); draft.draft=true;
+        var invalid=Release("v3.0.0"); invalid.assets[0].browser_download_url="https://example.invalid/other.exe";
+        var spoofed=Release("v3.1.0"); spoofed.html_url="https://example.invalid/fake";
+        var all=new[] {preview,current,other,old,draft,next,invalid,spoofed,other};
+        int downloads = 0;
+        Releases.Request source = (url,limit,token) => {
+            if (url.StartsWith("https://api.github.com/repositories/1518121922/releases?")) return Json(all);
+            downloads++;
+            return Task.FromResult(url.EndsWith("SHA256SUMS") ? demoSums : demoFile);
+        };
+        var cancel=CancellationToken.None;
+        var list=Releases.List(cancel,source).Result;
+        Check(list.Length==6 && downloads==0, "Public release list, unique tags, no download");
+        Check(list[0].tag_name=="v3.10.1" && list[1].tag_name=="v3.9.0" && list.Count(r=>r.CanInstall)==2,"Numeric sort and compatible assets");
+        Check(Releases.Fetch(list[0],cancel,source).Result.SequenceEqual(demoFile) && downloads==2,"Check both assets");
+        Reject(()=>Releases.Fetch(list[2],cancel,source),"Reject unexpected download URL");
+        Reject(()=>Releases.Fetch(list[3],cancel,source),"Reject current");
+        Reject(()=>Releases.Fetch(list[4],cancel,source),"Reject downgrade");
+        Reject(()=>Releases.Fetch(list[5],cancel,source),"Reject prerelease");
+        Reject(()=>Releases.Fetch(list[0],cancel,(url,n,c)=>Json(new[] {other})),"Reject vanished release");
+        Reject(()=>Releases.Fetch(list[0],cancel,(url,n,c)=>url.EndsWith(".exe") ? Task.FromResult(new byte[demoFile.Length]) : source(url,n,c)),"Reject corrupt file");
+        Reject(()=>Releases.Fetch(list[0],cancel,(url,n,c)=>url.EndsWith("SHA256SUMS") ? Task.FromResult(new byte[demoSums.Length]) : source(url,n,c)),"Reject corrupt checksum");
+        Check(Releases.AllowedRedirect(new Uri("https://release-assets.githubusercontent.com/file")),"Allow GitHub CDN");
+        foreach (string url in new[] {"http://release-assets.githubusercontent.com/file","https://github.com.fake.invalid/file","https://objects.githubusercontent.com:8888/file","https://login@objects.githubusercontent.com/file"})
+            Check(!Releases.AllowedRedirect(new Uri(url)),"Reject foreign redirect");
+        int pages = 0;
+        var many=Releases.List(cancel,(url,n,c)=>{pages++; return url.EndsWith("page=1") ? Json(Enumerable.Range(0,100).Select(i=>Release("v1.0." + i)).ToArray()) : Json(new[]{next});}).Result;
+        Check(many.Length==101 && pages==2,"All GitHub pages");
+        string hash, tmp=Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar);
+        Check(Releases.Profile(Path.Combine(tmp,"plugins","local.codex-providers",new string('a',64),"native"),out hash)==tmp && hash==new string('a',64),"Bind to installed user data");
+        bool refused=false;
+        try { Releases.Profile(Path.Combine(tmp,"dev","native"),out hash); } catch (ReleaseFailure) { refused=true; }
+        Check(refused,"Do not guess a profile");
+        Open(true); menu.Download=source;
+        var query=Control<TextBox>("Query"); query.Text="xing";
+        Click("OpenUpdates"); Capture("updates-dark");
+        Check(Control<ScrollViewer>("Viewport").ExtentHeight >= ((FrameworkElement)Control<ScrollViewer>("Viewport").Content).DesiredSize.Height,"Install button in viewport");
+        var rows=Control<StackPanel>("ReleaseRows");
+        Check(menu.InUpdates && rows.Children.Count==6 && Control<Button>("Install").Content.ToString().Contains("3.10.1"),"Show newest");
+        ((Button)rows.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(Control<Button>("Install").Content.ToString().Contains("3.9.0"),"Choose another compatible build");
+        Click("Back"); Check(query.Text=="xing" && !menu.InUpdates,"Back keeps search");
+        var pending = new TaskCompletionSource<byte[]>();
+        menu.Download=(url,n,c)=>pending.Task; Click("OpenUpdates"); Click("Back");
+        menu.Download=(url,n,c)=>Json(new[]{old,current}); Click("OpenUpdates"); pending.SetResult(Json(new[]{next}).Result);
+        Capture("updates-current");
+        Check(rows.Children.Count==2 && Control<Button>("Install").Visibility==Visibility.Collapsed,"Ignore delayed response after navigation");
+        menu.Download=(url,n,c)=>{throw new Exception("internal-details");}; Click("Refresh");
+        Check(!Control<TextBlock>("UpdateNotice").Text.Contains("internal-details") && rows.Children.Count==0 && Control<Button>("Refresh").IsEnabled,"Safe error and retry");
+        Click("Back");
+        Open(false); menu.Download=source; Click("OpenUpdates"); Capture("updates-light"); Click("Back");
+    }
     private static void Run()
     {
+        Check(!Anchor.IsClient(50,50) && Anchor.IsClient(1920,1032),"Ignore Electron utility windows");
         foreach (int dpi in new[] {96,120,144,192})
         {
             int pad = (int)Math.Round(6.0*dpi/96);
@@ -138,6 +221,7 @@ internal static class MenuTests
         using (var value = key.SecurePassword) Check(value.Length == 0 && !menu.InForm && query.Text == "", "Clear on save");
         Open(false);
         Capture("menu-light");
+        Check(((FrameworkElement)menu.Window.Content).DesiredSize.Height == initialHeight,"Form height cleared");
         Check(rows.Children.Count == 3 && Control<ScrollViewer>("Scroller").ActualHeight >= 143, "Full list after reopening");
         Click("Add");
         Capture("form-light");
@@ -158,6 +242,7 @@ internal static class MenuTests
         menu.Receive(new Frame {op="error", message="Не удалось получить список Codex. Повторите обновление."});
         Capture("menu-unavailable");
         Check(Control<Button>("Refresh").IsEnabled, "Allow retry");
+        UpdateTests();
         menu.Window.Close();
     }
     [STAThread]
@@ -165,6 +250,6 @@ internal static class MenuTests
     {
         images = args.Length > 0 ? args[0] : "";
         try { Run(); Console.WriteLine("Native checks passed: " + checks); return 0; }
-        catch (Exception e) { Console.Error.WriteLine(e.GetType().Name + " at " + e.StackTrace); return 1; }
+        catch (Exception e) { Console.Error.WriteLine(e.GetType().Name + " after " + checks + " checks at " + e.StackTrace); return 1; }
     }
 }

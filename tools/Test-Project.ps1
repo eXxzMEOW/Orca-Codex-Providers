@@ -86,6 +86,13 @@ function Test-InstallerPackage([string]$Folder) {
     }
     & (Join-Path $Folder 'Build.ps1') | Out-Null
     Assert-InstallerResources (Join-Path $Folder "bin\$fileName") $files $version
+    $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    $safety = Join-Path $Folder 'bin\Safety.exe'
+    & $compiler /nologo /codepage:65001 /warnaserror+ /target:exe /r:System.Web.Extensions.dll "/out:$safety" `
+        (Join-Path $Folder 'OrcaHost.cs') (Join-Path $Folder 'Package.cs') (Join-Path $Folder 'qa\Safety.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'Installer decision tests failed to compile' }
+    & $safety (Join-Path $Folder 'bin\fixture')
+    if ($LASTEXITCODE -ne 0) { throw 'Installer decision tests failed' }
     Write-Host 'Temporary installer compiled and verified. No installation was performed.'
 }
 

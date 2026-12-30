@@ -39,7 +39,8 @@ internal sealed partial class MenuView
             "#3274B7","#F0F4F8","#E8F7F1","#087553","#107455","#FFFFFF","#B03626"
         };
         for (int i = 0; i < keys.Length; i++) Window.Resources[keys[i]] = ColorBrush(values[i]);
-        Save.Resources["Hover"] = ColorBrush(dark ? "#99EACF" : "#0B644B");
+        foreach (var button in new[] { Save, Get<Button>("Install") })
+            button.Resources["Hover"] = ColorBrush(dark ? "#99EACF" : "#0B644B");
         foreach (Control input in new Control[] {Query, Name, Endpoint, Key})
         {
             if (input is TextBox) ((TextBox)input).CaretBrush = Ink("Ink");

@@ -56,6 +56,13 @@
     <Style x:Key="Heading" TargetType="TextBlock">
       <Setter Property="FontSize" Value="15"/><Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
+    <Style x:Key="ActionButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="{DynamicResource Action}"/>
+      <Setter Property="Foreground" Value="{DynamicResource OnAction}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Height" Value="34"/>
+    </Style>
     <Style x:Key="Hint" TargetType="TextBlock">
       <Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="{DynamicResource Muted}"/>
     </Style>
@@ -116,7 +123,7 @@
           <Button x:Name="Back" Style="{StaticResource IconButton}" ToolTip="К списку" AutomationProperties.Name="К списку">
             <Path Style="{StaticResource Glyph}" Data="M8,2.5 L2.5,8 L8,13.5 M3,8 L14,8"/>
           </Button>
-          <TextBlock Text="Новый провайдер" Style="{StaticResource Heading}" Margin="5,0,0,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="PageTitle" Text="Новый провайдер" Style="{StaticResource Heading}" Margin="5,0,0,0" VerticalAlignment="Center"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
           <Button x:Name="Refresh" Style="{StaticResource IconButton}" ToolTip="Обновить список (F5)" AutomationProperties.Name="Обновить список" Margin="0,0,3,0">
@@ -189,20 +196,35 @@
           </CheckBox.Template>
         </CheckBox>
       </StackPanel>
+      <StackPanel x:Name="Updates" Margin="15,8,15,15" Visibility="Collapsed">
+        <TextBlock x:Name="VersionInfo" Style="{StaticResource Hint}"/>
+        <Border Background="{DynamicResource Line}" Height="1" Margin="0,12,0,6"/>
+        <ScrollViewer MaxHeight="180" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False">
+          <StackPanel x:Name="ReleaseRows"/>
+        </ScrollViewer>
+        <TextBlock x:Name="UpdateNotice" TextWrapping="Wrap" Margin="0,8,0,0" Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite"/>
+        <Button x:Name="Install" Style="{StaticResource ActionButton}" Visibility="Collapsed" Margin="0,14,0,0"/>
+      </StackPanel>
       <TextBlock x:Name="Notice" Margin="16,7,16,2" FontSize="12" Visibility="Collapsed" TextWrapping="Wrap"/>
       <StackPanel x:Name="Footer">
         <Border Height="1" Background="{DynamicResource Line}" Margin="12,7,12,5"/>
-        <Button x:Name="Add" Height="35" Margin="7,0,7,7" Padding="10,0" AutomationProperties.Name="Добавить провайдера">
+        <Button x:Name="Add" Height="35" Margin="7,0,7,0" Padding="10,0" AutomationProperties.Name="Добавить провайдера">
           <Grid>
             <Path Style="{StaticResource Glyph}" HorizontalAlignment="Left" Margin="5,0,0,0" Stroke="{DynamicResource Accent}" Data="M2.5,8 H13.5 M8,2.5 V13.5"/>
             <TextBlock Text="Добавить провайдера" Margin="37,0,0,0" VerticalAlignment="Center"/>
             <Path Style="{StaticResource Glyph}" HorizontalAlignment="Right" Stroke="{DynamicResource Muted}" Data="M6,3.5 L10.5,8 L6,12.5"/>
           </Grid>
         </Button>
+        <Button x:Name="OpenUpdates" Height="35" Margin="7,0,7,7" Padding="10,0" AutomationProperties.Name="Обновления плагина">
+          <Grid>
+            <Path Style="{StaticResource Glyph}" HorizontalAlignment="Left" Margin="5,0,0,0" Stroke="{DynamicResource Muted}" Data="M8,1 V10 M4,6 L8,10 L12,6 M2,10 V14 H14 V10"/>
+            <TextBlock Text="Обновления" Margin="37,0,0,0" VerticalAlignment="Center"/>
+            <TextBlock x:Name="VersionLabel" Style="{StaticResource Hint}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,23,0"/>
+            <Path Style="{StaticResource Glyph}" HorizontalAlignment="Right" Stroke="{DynamicResource Muted}" Data="M6,3.5 L10.5,8 L6,12.5"/>
+          </Grid>
+        </Button>
       </StackPanel>
-      <Button x:Name="Save" Visibility="Collapsed" Margin="15,15,15,15" Content="Добавить" FontWeight="SemiBold" Height="34"
-              Foreground="{DynamicResource OnAction}" Background="{DynamicResource Action}" HorizontalContentAlignment="Center">
-      </Button>
+      <Button x:Name="Save" Style="{StaticResource ActionButton}" Visibility="Collapsed" Margin="15,15,15,15" Content="Добавить"/>
     </StackPanel>
     </ScrollViewer>
   </Border>

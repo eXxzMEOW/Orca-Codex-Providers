@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "codex-providers",
   "name": "Codex · Провайдеры",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "Поиск, выбор и добавление провайдеров Codex в строке состояния. Выбор действует для новых чатов. Ключи новых подключений защищает Windows DPAPI.",
   "engines": { "orca": ">=1.4.300" },
   "execution": "trusted-worker",

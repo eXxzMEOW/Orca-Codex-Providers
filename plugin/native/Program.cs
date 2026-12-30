@@ -14,7 +14,19 @@ internal sealed class Program
     private readonly StreamWriter output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
     private MenuView view;
     private Anchor anchor;
-    private bool visible;
+    private bool visible, placementQueued;
+
+    private void QueuePlacement()
+    {
+        // SizeChanged runs before the native HWND has its new bounds. During
+        // a page change GetWindowRect still reports the previous page's size.
+        if (!visible || placementQueued) return;
+        placementQueued = true;
+        app.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() => {
+            placementQueued = false;
+            if (visible) anchor.Place(view.Window);
+        }));
+    }
 
     private void Send(object message)
     {
@@ -49,9 +61,11 @@ internal sealed class Program
                     if (visible && opened == anchor && !view.Window.IsActive && !view.InForm) Hide();
                 }));
             };
-            view.Window.SizeChanged += delegate { if (visible) anchor.Place(view.Window); };
-            view.Window.DpiChanged += delegate {
-                app.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => { if (visible) anchor.Place(view.Window); }));
+            view.Window.SizeChanged += delegate { QueuePlacement(); };
+            view.Window.DpiChanged += delegate { QueuePlacement(); };
+            view.Window.SourceInitialized += delegate {
+                var source = (System.Windows.Interop.HwndSource)PresentationSource.FromVisual(view.Window);
+                if (source != null) source.AddHook(OnWindowMessage);
             };
             view.Window.Closed += delegate { app.Shutdown(); };
         }
@@ -61,7 +75,15 @@ internal sealed class Program
         anchor.Attach(view.Window);
         view.Window.Show();
         anchor.Place(view.Window);
+        QueuePlacement();
         view.FocusInput();
+    }
+
+    private IntPtr OnWindowMessage(IntPtr hwnd, int message, IntPtr w, IntPtr l, ref bool handled)
+    {
+        // WM_SETTINGCHANGE, WM_DISPLAYCHANGE and WM_SIZE.
+        if (message == 0x001A || message == 0x007E || message == 5) QueuePlacement();
+        return IntPtr.Zero;
     }
 
     private void Read()

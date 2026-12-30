@@ -25,6 +25,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Test-Project.ps1
 | Кнопка, команды и подключение worker | [orca-plugin.json](../plugin/orca-plugin.json), [main.mjs](../plugin/main.mjs) |
 | Получение списка, правила выбора и валидация | [providers.mjs](../plugin/providers.mjs) |
 | Запуск Codex, обмен JSON по stdio, хранение защищённых данных | [runtime.mjs](../plugin/runtime.mjs) |
+| Список GitHub Releases, проверка EXE и экран обновлений | [Releases.cs](../plugin/native/Releases.cs), [UpdateView.cs](../plugin/native/UpdateView.cs) |
 | Окно, тема, привязка к Orca, ввод и строки | [Menu.xaml](../plugin/native/Menu.xaml), [MenuView.cs](../plugin/native/MenuView.cs), [Rows.cs](../plugin/native/Rows.cs), [Anchor.cs](../plugin/native/Anchor.cs), [Program.cs](../plugin/native/Program.cs) |
 | Защита новых ключей и отдельная программа для Codex | [Protect.cs](../plugin/native/Protect.cs), [ProviderAuth.cs](../plugin/native/ProviderAuth.cs) |
 | Тесты логики, WPF и временного профиля | [main.test.ts](../plugin/main.test.ts), [MenuTests.cs](../plugin/tests/MenuTests.cs), [integration.mjs](../plugin/tests/integration.mjs) |
@@ -45,8 +46,8 @@ Worker вызывает `modelProvider/list`. Перед переключени�
 ## Подготовка следующего выпуска
 
 1. Внесите изменения в `plugin/` и тесты. Запустите обычную проверку. Изменения исходников закономерно нарушают совпадение с замороженным пакетом предыдущего выпуска.
-2. Согласуйте версию в `plugin/orca-plugin.json`, `plugin/runtime.mjs`, `installer/Package.cs`, `installer/SetupWindow.cs`, `installer/setup.manifest` и документации. Создайте проверенную сборку нативных EXE через `plugin\build.cmd test`. При подготовке выпуска эта команда **заменит оба EXE в plugin/native**.
-3. В `installer/package/` перенесите только `orca-plugin.json`, `main.mjs`, `providers.mjs`, `runtime.mjs` и два EXE из `native/` с сохранением пути. Сравните с содержимым `plugin/`. В [Build.ps1](../installer/Build.ps1) укажите проверенные SHA-256 всех шести файлов.
+2. Добавьте обе подтверждённые идентичности прошлого выпуска в `Package.Previous`. Согласуйте версию в `plugin/orca-plugin.json`, `plugin/runtime.mjs`, `installer/Package.cs`, `installer/SetupWindow.cs`, `installer/setup.manifest` и документации. Не меняйте старые строки в таблице известных выпусков.
+3. Запустите `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Prepare-Release.ps1 -Version X.Y.Z`, подставив новую версию. Скрипт собирает в копии, проверяет права, переносит два EXE в `plugin/native`, все шесть файлов в `installer/package/` и обновляет SHA-256 в [Build.ps1](../installer/Build.ps1) и идентичности в `Package.cs`. Проверьте разницу. Скрипт не архивирует и не публикует файлы.
 4. Получите оба хеша содержимого командами ниже. В `Package.cs` значению `FullIdentity` соответствует `plugin/`, значению `Identity` — `installer/package/`. Обновляйте эти константы только после проверки состава и прав. Даже комментарий или перевод строки внутри плагина меняет хеш. Новая компиляция .NET Framework также может изменить байты EXE.
 
 ```powershell
@@ -58,6 +59,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\installer\Build.ps1
 
 5. Готовый файл окажется в `installer/bin/`. Для нового выпуска выполните проверку установки в отдельном профиле, повторного запуска и включения отключённого плагина. Вспомогательные файлы [qa/](../installer/qa/) рассчитаны на специально подготовленное окружение. Они могут установить плагин и не входят в обычную проверку.
 6. Сохраните проверенный EXE и `SHA256SUMS` в отдельном каталоге новой версии под `releases/`. Повторите `-Release` и зафиксируйте результаты в [истории](HISTORY.md). Существующие выпуски оставьте без изменений.
+7. Отправьте коммит, создайте метку `vX.Y.Z` именно на этом коммите и опубликуйте GitHub Release с двумя файлами под исходными именами. Проверьте их скачивание и SHA-256 без входа в GitHub. Метка без опубликованного выпуска не отображается в меню. Убедитесь, что тестовый профиль видит обновление.
+
+## Изоляция проверок
+
+Для проверки установки создайте пустой профиль с отдельными `ORCA_USER_DATA_PATH`, `USERPROFILE`, `LOCALAPPDATA`, `APPDATA` и `CODEX_HOME`. До старта `orca status --environment local --json` должен показать закрытый тестовый профиль. После запуска проверьте собственный `_meta.runtimeId`. В `plugin install` до подтверждения сверяйте `source.path`, в `plugin list` после установки — `source.reference`. Проверьте также ID, версию, полный хеш, `trusted-worker`, пустые разрешения и `running`. Тесты решений установщика из [Safety.cs](../installer/qa/Safety.cs) запускаются с `-Release` без установки.
 
 ## Контрольные значения 2.0.1
 

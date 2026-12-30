@@ -15,8 +15,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Установка Codex Providers для Orca")]
 [assembly: AssemblyDescription("Выбор провайдеров Codex в Orca для Windows")]
 [assembly: AssemblyProduct("Codex Providers for Orca")]
-[assembly: AssemblyVersion("2.0.1.0")]
-[assembly: AssemblyFileVersion("2.0.1.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyFileVersion("2.1.0.0")]
 
 namespace ProvidersSetup
 {
@@ -27,6 +27,7 @@ namespace ProvidersSetup
         private OrcaHost host;
         private bool installing, done, locating;
         private readonly bool codex;
+        private readonly string[] update;
         private readonly Button primary, cancel, browse;
         private readonly TextBlock step;
 
@@ -35,8 +36,9 @@ namespace ProvidersSetup
         private void Text(string name, string value) { Element<TextBlock>(name).Text = value; }
         private static Brush Color(string value) { return (Brush)new BrushConverter().ConvertFromString(value); }
 
-        internal SetupWindow()
+        internal SetupWindow(string[] args)
         {
+            update = args;
             using (var stream = typeof(SetupWindow).Assembly.GetManifestResourceStream("Window.xaml"))
                 View = (Window)XamlReader.Load(stream);
             primary = Element<Button>("Primary");
@@ -78,7 +80,11 @@ namespace ProvidersSetup
             try { found = await Task.Run(() => OrcaHost.Find()); }
             catch (Exception) { }
             locating = false;
-            if (View.IsLoaded) Present(found);
+            if (View.IsLoaded)
+            {
+                Present(found);
+                if (update.Length > 0 && found != null) Begin();
+            }
         }
 
         private void Present(OrcaHost found)
@@ -149,8 +155,8 @@ namespace ProvidersSetup
             var engine = new Package(host, update => View.Dispatcher.Invoke(new Action(() => step.Text = update)));
             try
             {
-                var heading = await Task.Run(() => engine.Install());
-                Result(true,heading,codex ?
+                var heading = await Task.Run(() => engine.Install(update));
+                Result(true,heading,update.Length > 0 ? "В текущем профиле Orca работает версия " + Package.Release + ". Настройки провайдеров сохранены." : codex ?
                     "В левом нижнем углу Orca нажмите на название провайдера или «Codex ▾». Выберите подключение или добавьте новое. Выбор действует для новых чатов." :
                     "Orca запустила плагин. Установите Codex CLI через WinGet, затем откройте меню «Codex ▾» в левом нижнем углу Orca и нажмите F5.");
             }
@@ -166,8 +172,10 @@ namespace ProvidersSetup
         }
 
         [STAThread]
-        private static int Main()
+        private static int Main(string[] args)
         {
+            if (args.Length != 0 && (args.Length != 4 || args[0] != "--update" || args[1] != Package.Release ||
+                String.IsNullOrEmpty(Environment.GetEnvironmentVariable("ORCA_USER_DATA_PATH")))) return 2;
             try
             {
                 using (var mutex = new Mutex(false,@"Local\Orca.CodexProviders.Setup.v2"))
@@ -182,7 +190,7 @@ namespace ProvidersSetup
                     try
                     {
                         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-                        var setup = new SetupWindow();
+                        var setup = new SetupWindow(args);
                         app.Run(setup.View);
                         return setup.ExitCode;
                     }

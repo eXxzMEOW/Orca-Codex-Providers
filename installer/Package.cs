@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -13,13 +13,21 @@ namespace ProvidersSetup
     internal sealed class Package
     {
         internal const string Key = "local.codex-providers";
-        internal const string Release = "2.0.1";
-        internal const string Identity = "6598a8b9b91507db08b4298966ff7b96e54afa9e8a90f26773f6fda4846519e2";
+        internal const string Release = "2.1.0";
+        internal const string Identity = "62802c666c98456e90cfab06e7c30663de7dc0acd646784b94fe23b4b9c12eb7";
         // The original developer installation has identical runtime files plus its source and tests.
-        internal const string FullIdentity = "ae4baac2de7cafad72596970245cccf8fc8d5af8831496d6de01795de90f900b";
+        internal const string FullIdentity = "5dfa93385ad115f427eaf3d55d547fc9312963b38135243e1b64cd76fcda8c98";
+        // Version alone is insufficient: an older local build may contain the user's own edits.
+        private static readonly Dictionary<string,string[]> Previous = new Dictionary<string,string[]> {
+            { "1.0.0", new[] { "318ce52422e0273d78aa6ed3c56e36e4d6ea5e8dae9a6746320726b263994079" } },
+            { "2.0.0", new[] { "3b9a8bc25bede8012b760145239d60203bfa6479c3231c64b9839efb2f281144" } },
+            { "2.0.1", new[] { "6598a8b9b91507db08b4298966ff7b96e54afa9e8a90f26773f6fda4846519e2",
+                               "ae4baac2de7cafad72596970245cccf8fc8d5af8831496d6de01795de90f900b" } }
+        };
         private static readonly string[] Files = { "orca-plugin.json", "main.mjs", "runtime.mjs", "providers.mjs", @"native\ProviderMenu.exe", @"native\ProviderAuth.exe" };
         private readonly OrcaHost host;
         private readonly Action<string> progress;
+        private string runtime;
         internal Package(OrcaHost orca, Action<string> update) { host = orca; progress = update; }
 
         private static SetupFailure Mismatch()
@@ -107,25 +115,38 @@ namespace ProvidersSetup
             return fingerprint;
         }
 
-        private void ApprovedCommand(string action, string hash, string folder)
+        private void ApprovedCommand(string action, string hash, string folder, object previous)
         {
+            CheckRuntime();
+            if (!Unchanged(previous,Current())) throw Mismatch();
             string command = "plugin " + action + " " + (action == "enable" ? Key : OrcaHost.Quote(folder));
             var response = host.Run(command,60000);
             if (OrcaHost.Read(response,"error.code") == "approval_required")
             {
                 string approval = Consent(response,action,hash,folder);
+                CheckRuntime();
+                if (!Unchanged(previous,Current())) throw Mismatch();
                 response = host.Run(command + " --approve " + approval,60000);
             }
             OrcaHost.Check(response);
         }
 
-        private void Connect()
+        private void CheckRuntime()
+        {
+            var status = host.Run("status");
+            OrcaHost.Check(status);
+            if (!OrcaHost.Is(status,"result.runtime.reachable",true) || OrcaHost.Read(status,"_meta.runtimeId") != runtime)
+                throw new SetupFailure("Профиль Orca или запущенный экземпляр изменился. Заново откройте обновления.");
+        }
+
+        private void Connect(bool updating)
         {
             progress("Проверяем подключение к Orca…");
             var status = host.Run("status");
             OrcaHost.Check(status);
             if (!OrcaHost.Is(status,"result.runtime.reachable",true))
             {
+                if (updating) throw new SetupFailure("Исходный профиль Orca недоступен. Откройте его и повторите обновление.");
                 if (OrcaHost.Is(status,"result.app.running",false) && !OrcaHost.Is(status,"result.app.restarting",true))
                 {
                     progress("Запускаем Orca…");
@@ -143,6 +164,8 @@ namespace ProvidersSetup
                 if (!OrcaHost.Is(status,"result.runtime.reachable",true))
                     throw new SetupFailure("Orca пока недоступна. Дождитесь запуска приложения и повторите установку.");
             }
+            runtime = OrcaHost.Read(status,"_meta.runtimeId");
+            if (runtime.Length < 6) throw Mismatch();
             Version v;
             if (Version.TryParse(OrcaHost.Read(status,"result.runtime.appVersion").Split('-')[0],out v) && v < new Version(1,4,300))
                 throw new SetupFailure("Для плагина нужна Orca 1.4.300 или новее. Обновите приложение и повторите установку.");
@@ -157,47 +180,71 @@ namespace ProvidersSetup
             return items.FirstOrDefault(item => OrcaHost.Read(item,"pluginKey") == Key);
         }
 
+        internal static bool Unchanged(object before, object after)
+        {
+            if (before == null || after == null) return before == after;
+            return new[] {"pluginKey","version","source.contentHash","source.reference","source.kind","status"}
+                .All(field => OrcaHost.Read(before,field) == OrcaHost.Read(after,field)) &&
+                OrcaHost.Is(after,"isDev",false) && ExpectedGrants(after);
+        }
+
+        internal static void VerifyUpdate(string[] args, string profile, object current)
+        {
+            if (args.Length != 4 || args[0] != "--update" || args[1] != Release ||
+                !Regex.IsMatch(args[3],@"\A[a-f0-9]{64}\z") || String.IsNullOrWhiteSpace(profile) ||
+                !Path.IsPathRooted(profile) || !Directory.Exists(Path.Combine(profile,"plugins",Key,args[3])) ||
+                current == null || OrcaHost.Read(current,"version") != args[2] ||
+                OrcaHost.Read(current,"source.contentHash") != args[3] || OrcaHost.Read(current,"status") != "running" ||
+                Decide(current) != "install") throw Mismatch();
+        }
+
         internal static string Decide(object current)
         {
             if (current == null) return "install";
-            if (!OrcaHost.Is(current,"isDev",false) || OrcaHost.Read(current,"source.kind") != "local-path")
+            if (OrcaHost.Read(current,"pluginKey") != Key || !OrcaHost.Is(current,"isDev",false) ||
+                OrcaHost.Read(current,"source.kind") != "local-path" || !Path.IsPathRooted(OrcaHost.Read(current,"source.reference")))
                 throw new SetupFailure("В Orca уже есть плагин с этим именем из другого источника. Его файлы оставлены без изменений.");
             string version = OrcaHost.Read(current,"version");
+            var hash = OrcaHost.Read(current,"source.contentHash");
+            if (!ExpectedGrants(current)) throw Mismatch();
             if (version != Release)
             {
-                Version existing;
-                if (Version.TryParse(version,out existing) && existing < new Version(Release)) return "install";
+                string[] known;
+                if (Previous.TryGetValue(version,out known) && known.Contains(hash) && new Version(version) < new Version(Release)) return "install";
                 throw new SetupFailure("В Orca установлена более новая или нестандартная версия плагина. Она сохранена без изменений.");
             }
-            var hash = OrcaHost.Read(current,"source.contentHash");
             if (hash != Identity && hash != FullIdentity)
                 throw new SetupFailure("В Orca есть другая сборка этой версии. Чтобы сохранить ваши изменения, установщик не заменил её.");
-            if (!ExpectedGrants(current)) throw Mismatch();
             return OrcaHost.Read(current,"status") == "running" ? "running" : "enable";
         }
 
-        internal string Install()
+        internal string Install(params string[] args)
         {
-            Connect();
+            bool updating = args.Length != 0;
+            Connect(updating);
             progress("Проверяем установленные плагины…");
             var current = Current();
+            if (updating) VerifyUpdate(args, Environment.GetEnvironmentVariable("ORCA_USER_DATA_PATH"),current);
             string action = Decide(current);
-            if (action == "running") return "Плагин уже работает";
+            if (action == "running") { CheckRuntime(); return "Плагин уже работает"; }
             string hash = Identity;
+            string folder = OrcaHost.Read(current,"source.reference");
             if (action == "enable")
             {
                 progress("Включаем плагин в Orca…");
                 hash = OrcaHost.Read(current,"source.contentHash");
-                ApprovedCommand("enable",hash,null);
+                ApprovedCommand("enable",hash,null,current);
             }
             else
             {
                 progress("Проверяем файлы плагина…");
-                var basePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Codex-AgentRouter","Packages");
-                string folder = Extract(basePath);
+                var local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+                if (String.IsNullOrWhiteSpace(local)) local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (!Path.IsPathRooted(local) || local.StartsWith(@"\\",StringComparison.Ordinal)) throw Mismatch();
+                folder = Extract(Path.Combine(local,"Codex-AgentRouter","Packages"));
                 Inspect(host.Run("plugin inspect " + OrcaHost.Quote(folder)));
                 progress(current == null ? "Устанавливаем плагин…" : "Обновляем плагин…");
-                ApprovedCommand("install",hash,folder);
+                ApprovedCommand("install",hash,folder,current);
             }
             progress("Проверяем запуск плагина…");
             var elapsed = Stopwatch.StartNew();
@@ -205,14 +252,18 @@ namespace ProvidersSetup
             do
             {
                 var installed = Current();
-                if (OrcaHost.Read(installed,"version") == Release && OrcaHost.Read(installed,"source.contentHash") == hash)
+                if (OrcaHost.Read(installed,"version") == Release && OrcaHost.Read(installed,"source.contentHash") == hash &&
+                    String.Equals(OrcaHost.Read(installed,"source.reference"),folder,StringComparison.OrdinalIgnoreCase))
                 {
                     if (Decide(installed) == "running")
+                    {
+                        CheckRuntime();
                         return action == "enable" ? "Плагин включён" : current == null ? "Плагин установлен" : "Плагин обновлён";
+                    }
                     if (!enabled && OrcaHost.Read(installed,"status") == "disabled")
                     {
                         enabled = true;
-                        ApprovedCommand("enable",hash,null);
+                        ApprovedCommand("enable",hash,null,installed);
                     }
                 }
                 Thread.Sleep(600);

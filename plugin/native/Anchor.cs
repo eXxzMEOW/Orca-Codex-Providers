@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -15,6 +16,9 @@ internal sealed class Anchor
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    private delegate bool EnumWindow(IntPtr hwnd, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindow callback, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
     [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
@@ -40,23 +44,27 @@ internal sealed class Anchor
 
     private static IntPtr OrcaWindow(IntPtr foreground)
     {
-        uint pid;
-        GetWindowThreadProcessId(foreground, out pid);
-        IntPtr main = IntPtr.Zero;
-        int candidates = 0;
+        var processes = new HashSet<int>();
         foreach (Process process in Process.GetProcessesByName("Orca"))
-        using (process)
-        {
-            try
-            {
-                if (pid == process.Id && foreground != IntPtr.Zero) return foreground;
-                IntPtr handle = process.MainWindowHandle;
-                if (handle != IntPtr.Zero && !IsIconic(handle)) { main = handle; candidates++; }
-            }
-            catch (InvalidOperationException) { }
-        }
-        return candidates == 1 ? main : IntPtr.Zero;
+            using (process) processes.Add(process.Id);
+        // Electron's MainWindowHandle may point to a 50 x 50 utility window
+        // at the bottom right. Prefer the active client, then the largest one
+        // on this desktop. Never place against another application's window.
+        IntPtr main = IntPtr.Zero;
+        long best = 0;
+        EnumWindows(delegate(IntPtr hwnd,IntPtr data) {
+            uint pid; Rect area;
+            if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || GetWindowThreadProcessId(hwnd,out pid) == 0 ||
+                !processes.Contains((int)pid) || !GetClientRect(hwnd,out area) || !IsClient(area.Right,area.Bottom)) return true;
+            if (hwnd == foreground) { main = hwnd; return false; }
+            long size = (long)area.Right*area.Bottom;
+            if (size > best) { main = hwnd; best = size; }
+            return true;
+        }, IntPtr.Zero);
+        return main;
     }
+
+    internal static bool IsClient(int width, int height) { return width >= 240 && height >= 140; }
 
     // Only the color of the blank bottom margin of the status bar is needed.
     private static bool IsDark(IntPtr hwnd, Rect area)
