@@ -45,6 +45,6 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Test-Project.ps1
 
 ## Установка на другом компьютере
 
-Перенесите один файл [Orca-Codex-Providers-Setup.exe](releases/2.2.1/Orca-Codex-Providers-Setup.exe). Нужны настольная Orca от 1.4.300, Codex CLI и .NET Framework 4.8. Запустите EXE, проверьте найденную папку Orca и нажмите **Установить**. Файл без цифровой подписи. Новые подключения настраиваются на самом компьютере. [Инструкция пользователя](plugin/README.md) и [подробности установки](installer/README.md).
+Перенесите один файл [Orca-Codex-Providers-Setup.exe](releases/2.3.0/Orca-Codex-Providers-Setup.exe). Нужны настольная Orca от 1.4.300, Codex CLI и .NET Framework 4.8. Запустите EXE, проверьте найденную папку Orca и нажмите **Установить**. Файл без цифровой подписи. Новые подключения настраиваются на самом компьютере. [Инструкция пользователя](plugin/README.md) и [подробности установки](installer/README.md).
 
 На исходном компьютере плагин уже работает. Изменения в этом репозитории попадут в Orca после отдельного обновления плагина.
