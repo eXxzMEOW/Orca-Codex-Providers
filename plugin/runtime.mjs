@@ -5,6 +5,7 @@ import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promis
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { createInterface } from 'node:readline';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { catalogKey, catalogRequest, codexCatalog } from './providers.mjs';
 
@@ -115,6 +116,50 @@ export async function storeKey(id, sealed, endpoint, dir = vault) {
 // Put user settings outside the versioned plugin. The Orca profile path ends
 // before plugins/<id>/<hash>, so an upgrade keeps its own history and timer.
 const profile = dirname(dirname(dirname(dirname(bin))));
+
+// Desktop workers can run under Electron or the packaged Orca runtime.
+// Never search PATH, the project or an environment override for CLI modules.
+export function desktopResources(executable) {
+  if (/\\resources\\runtime\\bun-aot\\orca-runtime\.exe$/i.test(executable)) return dirname(dirname(dirname(executable)));
+  if (/\\Orca\.exe$/i.test(executable)) return join(dirname(executable), 'resources');
+  throw Error('host');
+}
+
+// Use the CLI shipped with the running desktop. It owns local authentication,
+// request envelopes and the preflight fence against a different runtime.
+export async function connectOrca() {
+  const root = dirname(bin);
+  const installed = join(profile, 'plugins', 'local.codex-providers');
+  if (process.platform !== 'win32' || (process.env.ORCA_USER_DATA_PATH && join(process.env.ORCA_USER_DATA_PATH) !== profile) ||
+      (process.env.CODEX_HOME && join(process.env.CODEX_HOME) !== home) ||
+      dirname(root) !== installed || !/^[0-9a-f]{64}$/.test(root.slice(installed.length + 1))) throw Error('host');
+  const require = createRequire(import.meta.url);
+  const out = join(desktopResources(process.execPath), 'app.asar.unpacked', 'out');
+  const {RuntimeClient} = require(join(out,'cli/runtime/client.js'));
+  const {structuredAgentSessionCreateFingerprint:fingerprint, createStructuredAgentSessionOperationId:operationId} =
+    require(join(out,'shared/agent-session/lifecycle/operations/structured-agent-session-mutation.js'));
+  const client = new RuntimeClient(profile, 5000, null, null);
+  const status = await client.getCliStatus();
+  const {target, app, runtime} = status.result;
+  const id = status._meta?.runtimeId;
+  if (!status.ok || client.isRemote || target.kind !== 'local' || !app.running || app.pid !== process.ppid ||
+      !id || runtime.runtimeId !== id || runtime.state !== 'ready' || typeof fingerprint !== 'function' ||
+      typeof operationId !== 'function' || !['agent-session.structured.resume-history.v1',
+        'agentSession.create.tab-placement.v1','session-tabs.authoritative-inventory.v1'].every(c => runtime.capabilities?.includes(c))) throw Error('host');
+  return {
+    async rpc(method, params = {}) {
+      const timeoutMs = method === 'agentSession.create' ? 15000 : 4500;
+      const reply = await client.call(method, params, {preflightRuntimeId:id, timeoutMs});
+      if (!reply.ok || reply._meta?.runtimeId !== id) throw Error('host');
+      return reply.result;
+    },
+    envelope(sessionId, fields) {
+      return {sessionId, clientOperationId:operationId(randomUUID), expectedRuntimeFence:null,
+        payloadFingerprint:fingerprint({sessionId,...fields})};
+    }
+  };
+}
+
 const cache = join(local,'Codex-AgentRouter','Monitors',digest(profile.toLowerCase() + '\n' + home.toLowerCase()) + '.json');
 export function modelStorage(path = cache) {
   const limit = 16 * 1024 * 1024;

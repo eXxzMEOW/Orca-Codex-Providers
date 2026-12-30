@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { win32 } from 'node:path';
@@ -14,7 +14,7 @@ export function sameProvider(a, b) {
 
 // Inspect the effective project configuration, including profile and managed
 // restrictions. Keep only revision IDs, never a config layer or auth settings.
-export async function chatRoute(call, cwd, displayed, previous) {
+export async function chatRoute(call, cwd, displayed, previous, adopted = false) {
   const state = await listProviders(call);
   const target = state.rows.find(row => row.id === displayed?.id);
   if (!sameProvider(displayed, target) || target.blocked || !state.current) throw Error('changed');
@@ -35,12 +35,16 @@ export async function chatRoute(call, cwd, displayed, previous) {
     try { endpoint = new URL(provider?.base_url).href.replace(/\/+$/, ''); } catch { throw Error('changed'); }
     if (!target.endpoint || endpoint !== target.endpoint) throw Error('changed');
   }
-  const revisions = [...new Set(Object.values(origins).map(o => o.version))].sort();
-  const stamp = JSON.stringify([state.active, state.editable, config.profile, config.model, pinned, revisions]);
-  if (previous && (previous.stamp !== stamp || !sameProvider(previous.target, target))) throw Error('changed');
+  const revisions = JSON.stringify([...new Set(Object.values(origins).map(o => o.version))].sort());
+  // On first adoption Orca records its own hooks and workspace trust. This
+  // changes the entire file revision, even when the effective route is intact.
+  const stamp = createHash('sha256').update(JSON.stringify([state.active, state.editable, config.profile,
+    config.model, pinned, config.openai_base_url, provider, requirements])).digest('hex');
+  if (previous && (previous.stamp !== stamp || !sameProvider(previous.target, target) ||
+      (!adopted && previous.revisions !== revisions))) throw Error('changed');
   const canStart = requirements?.modelProvider == null && requirements?.allowedModelProviders == null &&
     !requirements?.hooks && !requirements?.featureRequirements?.hooks;
-  return {stamp, target, canStart, rows:state.rows};
+  return {stamp, revisions, target, canStart, rows:state.rows};
 }
 
 function checkThread(thread, cwd, provider) {

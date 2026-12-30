@@ -67,6 +67,18 @@ test('Chat routing checks the project, explicit profile, provider and managed re
   assert.equal(f.calls.some(c=>c.method.startsWith('thread/')),false);
 });
 
+test('Adoption permits host housekeeping but still verifies route, auth and restrictions',async()=>{
+  const f=fixture(), route=await f.route();
+  f.origins.model_provider.version='after-trust';
+  const adopted=()=>chatRoute(f.call,cwd,f.selected,route,true);
+  assert.equal(await why(adopted()),'accepted');
+  f.config.model_providers.beta.auth.command='other';
+  assert.equal(await why(adopted()),'changed');
+  f.config.model_providers.beta.auth.command='not-for-the-menu';
+  f.policy.requirements={hooks:{}};
+  assert.equal(await why(adopted()),'changed');
+});
+
 test('A new config revision, profile change, cancellation or a busy source prevents the fork',async()=>{
   const f=fixture(), request=await f.request();
   f.config.profile='another';

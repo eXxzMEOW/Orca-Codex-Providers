@@ -12,7 +12,7 @@ const normalized = s => s.normalize('NFKC').trim().replace(/\s+/g, ' ');
 const keyOf = s => normalized(s).toLowerCase();
 const limit = (s, n) => Array.from(s).length <= n ? s : Array.from(s).slice(0, n - 1).join('') + '…';
 
-function publicLabel(value) {
+export function publicLabel(value) {
   if (typeof value !== 'string' || hidden.test(value) || secretLike.test(value) || /:\/\//.test(value)) return '';
   return limit(normalized(value), 100);
 }
@@ -51,10 +51,18 @@ export function selection(result) {
   return { rows, active, current: rows.find(p => p.active), editable: result.canChangeDefault === true };
 }
 
+// Bind a click to the exact row, even if only a hidden path or auth mode changed.
+export function rowRevision(row) {
+  return row && createHash('sha256').update(JSON.stringify([row.id,row.name,row.detail,row.endpoint,row.type,row.auth,
+    row.active,row.blocked])).digest('hex');
+}
+
 // The UI needs neither the auth source, the full URL, nor Codex-specific settings.
 export function menuState(state) {
-  return { editable: state.editable, rows: state.rows.map(({id, name, detail, active, blocked}) =>
-    ({id, name, detail, active, blocked})) };
+  return { editable: state.editable, rows: state.rows.map(row => {
+    const {id,name,detail,active,blocked} = row;
+    return {id,name,detail,active,blocked,revision:rowRevision(row)};
+  }) };
 }
 
 export function statusItem(state, failed = false, models) {
@@ -77,15 +85,17 @@ export function statusItem(state, failed = false, models) {
 
 export const listProviders = async call => selection(await call('modelProvider/list'));
 
-export async function selectProvider(call, target, displayed) {
+export async function selectProvider(call, target, displayed, guard) {
   const before = await listProviders(call);
   const row = before.rows.find(p => p.id === target);
-  if (!row || row.blocked || (displayed && (row.endpoint !== displayed.endpoint || row.name !== displayed.name))) throw Error('changed');
+  if (!row || row.blocked || (displayed && ['id','endpoint','name','auth','type'].some(k => row[k] !== displayed[k]))) throw Error('changed');
   if (row.active) return before;
   if (!before.editable) throw Error('locked');
+  if (guard && !guard()) throw Error('changed');
   await call('modelProvider/default/set', {providerId: row.id});
   const after = await listProviders(call);
-  if (after.active !== row.id || !after.current || after.current.blocked || after.current.endpoint !== row.endpoint) throw Error('verification');
+  if (after.active !== row.id || !after.current || after.current.blocked ||
+      ['endpoint','name','auth','type'].some(k => after.current[k] !== row[k])) throw Error('verification');
   return after;
 }
 
