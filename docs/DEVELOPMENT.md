@@ -25,10 +25,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Test-Project.ps1
 | Кнопка, команды и подключение worker | [orca-plugin.json](../plugin/orca-plugin.json), [main.mjs](../plugin/main.mjs) |
 | Получение списка, правила выбора и валидация | [providers.mjs](../plugin/providers.mjs) |
 | Запуск Codex, обмен JSON по stdio, хранение защищённых данных | [runtime.mjs](../plugin/runtime.mjs) |
+| Опрос и история моделей, защищённый GET, настройки и просмотр | [providers.mjs](../plugin/providers.mjs), [runtime.mjs](../plugin/runtime.mjs), [Catalog.cs](../plugin/native/Catalog.cs), [ModelView.cs](../plugin/native/ModelView.cs) |
 | Список GitHub Releases, проверка EXE и экран обновлений | [Releases.cs](../plugin/native/Releases.cs), [UpdateView.cs](../plugin/native/UpdateView.cs) |
 | Окно, тема, привязка к Orca, ввод и строки | [Menu.xaml](../plugin/native/Menu.xaml), [MenuView.cs](../plugin/native/MenuView.cs), [Rows.cs](../plugin/native/Rows.cs), [Anchor.cs](../plugin/native/Anchor.cs), [Program.cs](../plugin/native/Program.cs) |
 | Защита новых ключей и отдельная программа для Codex | [Protect.cs](../plugin/native/Protect.cs), [ProviderAuth.cs](../plugin/native/ProviderAuth.cs) |
-| Тесты логики, WPF и временного профиля | [main.test.ts](../plugin/main.test.ts), [MenuTests.cs](../plugin/tests/MenuTests.cs), [integration.mjs](../plugin/tests/integration.mjs) |
+| Тесты логики, WPF и временного профиля | [main.test.ts](../plugin/main.test.ts), [models.test.ts](../plugin/models.test.ts), [MenuTests.cs](../plugin/tests/MenuTests.cs), [integration.mjs](../plugin/tests/integration.mjs) |
 | Поиск Orca, проверка пакета, окно установки | [OrcaHost.cs](../installer/OrcaHost.cs), [Package.cs](../installer/Package.cs), [SetupWindow.cs](../installer/SetupWindow.cs), [Window.xaml](../installer/Window.xaml) |
 
 ### Контракт с Codex
@@ -64,6 +65,23 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\installer\Build.ps1
 ## Изоляция проверок
 
 Для проверки установки создайте пустой профиль с отдельными `ORCA_USER_DATA_PATH`, `USERPROFILE`, `LOCALAPPDATA`, `APPDATA` и `CODEX_HOME`. До старта `orca status --environment local --json` должен показать закрытый тестовый профиль. После запуска проверьте собственный `_meta.runtimeId`. В `plugin install` до подтверждения сверяйте `source.path`, в `plugin list` после установки — `source.reference`. Проверьте также ID, версию, полный хеш, `trusted-worker`, пустые разрешения и `running`. Тесты решений установщика из [Safety.cs](../installer/qa/Safety.cs) запускаются с `-Release` без установки.
+
+### Проверка мониторинга в установленной Orca
+
+1. На отдельном рабочем столе создайте временное окружение по правилам выше. Поместите в его WinGet или `.local/bin` только программу Codex CLI. В одноразовом `USERPROFILE/.codex/config.toml` задайте два локальных провайдера с разными базовыми адресами на `127.0.0.1`. Убедитесь, что встроенный Node видит именно временный домашний каталог.
+2. Для первого адреса отвечайте на `GET /models` JSON-объектом `{"data":[{"id":"Astro"},{"id":"stable"}]}`. Для второго верните 401. При проверке отдельного ключа записывайте только факт получения авторизации. Пример тестового сервиса есть в [сквозной проверке](../plugin/tests/integration.mjs).
+3. Установите проверяемый EXE и сверьте ответ CLI. При первом старте Orca может дописать собственные настройки хуков. Сравните исходный блок провайдеров, а после запуска запомните хеш всего временного файла. Откройте «Модели» одной кнопкой провайдера. Убедитесь, что первый успешный ответ не создал уведомление, второй маршрут показывает ошибку доступа, а встроенный каталог помечен отдельно.
+4. Установите интервал в одну минуту, смените Astro на Sol и дождитесь следующего опроса. Сверьте строку состояния, добавление и исчезновение в истории. После ответа 503 проверьте сохранение последнего списка и текста поиска. Верните успешный ответ и отметьте события прочитанными. Отключите «Авто», нажмите «Применить» и проверьте ручной запрос.
+5. Повторите запуск установщика, отключите плагин только в тестовом профиле и проверьте включение через EXE. Убедитесь, что сохранились настройки и прочитанная история. Проверьте отказ от отката предыдущим EXE. Сверьте хеш временного TOML, закройте только тестовый экземпляр и проверьте его статус.
+6. Для проверки обновления используйте новый профиль с 2.1.0. Вариант до публикации — запустить EXE 2.2.0 с аргументами `--update 2.2.0 2.1.0 <хеш установленной 2.1.0>` и тем же `ORCA_USER_DATA_PATH`. После публикации повторите переход через «Обновления» в меню 2.1.0. Проверьте версию в самом меню и все поля свежего ответа CLI. В тесте не нужны реальные чаты и ключи.
+
+## Контрольные значения 2.2.0
+
+| Объект | Значение |
+| --- | --- |
+| `plugin/`, 23 файла, Orca `contentHash` | `2d468e32279db912dbe6b2f2050d0204d1ad857b62a5ed367d07badbc648c33e` |
+| `installer/package/`, 6 файлов, Orca `contentHash` | `13966eb611aa4869a5153d01f6ea9b9439898c0ff8f1f1be21adc1686cb7909c` |
+| EXE, 242 176 байт | [SHA-256](../releases/2.2.0/SHA256SUMS) |
 
 ## Контрольные значения 2.0.1
 

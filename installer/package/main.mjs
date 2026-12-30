@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process';
 import { watchFile, unwatchFile } from 'node:fs';
 import { dirname } from 'node:path';
 import { createInterface } from 'node:readline';
-import { addProvider, listProviders, menuState, selectProvider, statusItem } from './providers.mjs';
-import { config, environment, menuExe, storeKey, withCodex } from './runtime.mjs';
+import { addProvider, createModelMonitor, listProviders, menuState, selectProvider, statusItem } from './providers.mjs';
+import { config, environment, menuExe, modelStorage, probeModels, storeKey, withCodex } from './runtime.mjs';
 
 const problems = new Map([
   ['name', 'Укажите название до 64 символов без адреса или ключа.'],
@@ -50,13 +50,25 @@ function startMenu(onInput, onExit) {
   };
 }
 
-export function createController(orca, { run = withCodex, save = storeKey, launch = startMenu, file = config } = {}) {
+export function createController(orca, { run = withCodex, save = storeKey, launch = startMenu, file = config, models } = {}) {
   let state, menu, debounce, watch, dismissed = 0, visible = false, alive = true;
-  let queue = Promise.resolve(), viewId = 0;
+  let queue = Promise.resolve(), viewId = 0, listFailed = false, detail;
+  // Keep all names in the worker. Only the open catalog needs its full list.
+  function menuMonitor(view = monitor?.view()) {
+    if (!view) return;
+    return { ...view, rows:view.rows.map(({names,...row}) =>
+      ({...row, count:names.length, names:row.key === detail ? names : undefined})) };
+  }
   const publish = async (failed = false) => {
     if (!alive) return;
-    await orca.host.call('statusBar.update', statusItem(state, failed)).catch(() => {});
+    listFailed = failed;
+    await orca.host.call('statusBar.update', statusItem(state, failed, monitor?.view())).catch(() => {});
   };
+  const monitor = models && createModelMonitor({ ...models, list:()=>run(listProviders), onChange:view => {
+    if (!alive) return;
+    if (menu && visible) menu.send({op:'monitor',monitor:menuMonitor(view)});
+    void publish(listFailed);
+  }});
   function request(op = 'list', input, recipient = menu) {
     const displayed = op === 'choose' ? state?.rows.find(p => p.id === input.id) : undefined;
     const origin = viewId;
@@ -70,10 +82,11 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
         else result = { state:await run(listProviders) };
         if (!alive) return;
         state = result.state;
+        monitor?.observe(state);
         const response = result.selected ? 'done' : op === 'add' ? 'added' : op === 'refresh' ? 'refreshed' : 'list';
         const message = result.selectFailed ? 'Провайдер добавлен. Выберите его в списке.' :
           op === 'add' ? 'Провайдер добавлен' : op === 'refresh' ? 'Список обновлён' : '';
-        if (menu && visible) menu.send({ ...menuState(state), op: sameView() ? response : 'list', message: sameView() ? message : '' });
+        if (menu && visible) menu.send({ ...menuState(state), monitor:menuMonitor(), op: sameView() ? response : 'list', message: sameView() ? message : '' });
         await publish();
         return op === 'choose' ? 'Новые чаты Codex · ' + state.current.name : 'Провайдеры Codex · ' + state.rows.length;
       } catch (error) {
@@ -84,7 +97,8 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
           if (op === 'choose' || op === 'add') {
             try {
               state = await run(listProviders);
-              if (menu && visible) menu.send({op:'list', ...menuState(state)});
+              monitor?.observe(state);
+              if (menu && visible) menu.send({op:'list', monitor:menuMonitor(), ...menuState(state)});
               await publish();
               return message;
             } catch { /* last known list remains available for retry */ }
@@ -106,6 +120,14 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
           if (!alive || menu !== instance) return;
           if (input.op === 'dismissed') { visible = false; dismissed = Date.now(); return; }
           if (!visible) return;
+          if (input.op === 'models-detail' && monitor) {
+            detail = input.key;
+            if (detail) instance.send({op:'monitor',monitor:menuMonitor()});
+            return;
+          }
+          if (input.op === 'models-check') return monitor?.check(input.key);
+          if (input.op === 'models-settings') return monitor?.configure(input);
+          if (input.op === 'models-read' && Number.isSafeInteger(input.through)) return monitor?.read(input.through);
           if (input.op === 'choose' && !state?.rows.some(p => p.id === input.id)) {
             instance.send({op:'error',message:describe(Error('changed'))});
             void request();
@@ -124,8 +146,9 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
       }
       if (visible && !form) { menu.send({op:'hide'}); return; }
       visible = true;
+      detail = undefined;
       viewId++;
-      menu.send({op:'open', form, ...(state ? menuState(state) : {})});
+      menu.send({op:'open', form, monitor:menuMonitor(), ...(state ? menuState(state) : {})});
       void request();
     } catch { return describe(Error('menu')); }
   }
@@ -143,9 +166,11 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
       watchFile(file,{persistent:false,interval:1250},watch);
     }
     await request();
+    if (alive) await monitor?.start(state);
   }
   return {start, idle:() => queue, dispose() {
     alive = false;
+    monitor?.dispose();
     if (watch) unwatchFile(file, watch);
     clearTimeout(debounce);
     menu?.close();
@@ -156,7 +181,7 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
 let controller;
 export default async function activate(orca) {
   controller?.dispose();
-  controller = createController(orca);
+  controller = createController(orca, {models:{...modelStorage(),probe:probeModels}});
   await controller.start();
 }
 export function deactivate() { controller?.dispose(); }
