@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { catalogKey, codexCatalog } from './providers.mjs';
 
 const local = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');
 const bin = join(dirname(fileURLToPath(import.meta.url)), 'native');
@@ -86,7 +87,7 @@ const digest = data => createHash('sha256').update(data).digest('hex');
 
 // Codex's auth command must outlive the installed plugin's versioned directory.
 // The password box encrypts under CurrentUser before a message leaves the GUI.
-export async function storeKey(id, sealed, dir = vault) {
+export async function storeKey(id, sealed, endpoint, dir = vault) {
   if (!/^orca_[0-9a-f]{32}$/.test(id)) throw Error('protection');
   const bytes = Buffer.from(sealed, 'base64');
   const dpapi = Buffer.from('01000000d08c9ddf0115d1118c7a00c04fc297eb', 'hex');
@@ -99,8 +100,81 @@ export async function storeKey(id, sealed, dir = vault) {
     catch (err) { if (err.code !== 'EEXIST') throw err; }
     if (!(await readFile(command)).equals(helper)) throw Error('helper');
     const path = join(dir, id + '.dpapi');
+    const binding = join(dir,id + '.models');
     await writeFile(path, bytes, {flag:'wx',mode:0o600});
-    return { command, discard: () => unlink(path).catch(() => {}) };
+    try {
+      // Only a key originally saved for this exact provider and base URL may
+      // be used for an authenticated catalog query. Never migrate old secrets.
+      if (endpoint) await writeFile(binding,catalogKey({id,endpoint}),{flag:'wx',mode:0o600});
+    } catch (error) { await unlink(path).catch(()=>{}); throw error; }
+    return { command, discard: () => Promise.all([path,binding].map(file=>unlink(file).catch(()=>{}))) };
   } catch { throw Error('protection'); }
   finally { bytes.fill(0); }
+}
+
+// Put user settings outside the versioned plugin. The Orca profile path ends
+// before plugins/<id>/<hash>, so an upgrade keeps its own history and timer.
+const profile = dirname(dirname(dirname(dirname(bin))));
+const cache = join(local,'Codex-AgentRouter','Monitors',digest(profile.toLowerCase() + '\n' + home.toLowerCase()) + '.json');
+export function modelStorage(path = cache) {
+  const limit = 16 * 1024 * 1024;
+  return {
+    async load() {
+      try {
+        if ((await stat(path)).size > limit) throw Error('storage');
+        return JSON.parse(await readFile(path,'utf8'));
+      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    },
+    async save(data) {
+      const text = JSON.stringify(data);
+      if (Buffer.byteLength(text) > limit) throw Error('storage');
+      await mkdir(dirname(path),{recursive:true});
+      const tmp = path + '.' + randomUUID() + '.tmp';
+      try {
+        await writeFile(tmp,text,{flag:'wx',mode:0o600});
+        await rename(tmp,path);
+      } finally { await unlink(tmp).catch(()=>{}); }
+    }
+  };
+}
+
+// A catalog helper has no operation for returning credentials. It accepts only
+// a single provider via stdin and returns filtered model names or an error code.
+export function probeModels(row, source, signal, options = {}) {
+  if (source === 'codex') return (options.run || withCodex)(call => codexCatalog(call,row.id));
+  if (source !== 'http' || row.blocked) return Promise.reject(Error('blocked'));
+  return new Promise((resolve,reject) => {
+    if (signal.aborted) return reject(Error('cancelled'));
+    const child = spawn(menuExe,['--models'],{cwd:bin,env:{...environment(),LOCALAPPDATA:options.local || local},
+      shell:false,windowsHide:true,stdio:['pipe','pipe','ignore']});
+    let done = false, size = 0;
+    const chunks = [];
+    const stop = () => finish('cancelled');
+    const timer = setTimeout(()=>finish('timeout'),13000);
+    signal.addEventListener('abort',stop,{once:true});
+    function finish(error,names) {
+      if (done) return;
+      done = true;
+      signal.removeEventListener('abort',stop);
+      clearTimeout(timer);
+      if (child.exitCode === null && !child.killed) child.kill();
+      if (error) reject(Error(error)); else resolve(names);
+    }
+    for (const stream of [child,child.stdin,child.stdout]) stream.on('error',()=>finish('network'));
+    child.stdout.on('data',chunk=>{
+      size += chunk.length;
+      if (size > 4*1024*1024) finish('format'); else chunks.push(chunk);
+    });
+    child.once('close',code=>{
+      if (done) return;
+      if (code !== 0) return finish('network');
+      try {
+        const result = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (result.error) finish(result.error);
+        else if (Array.isArray(result.names)) finish(null,result.names);
+        else finish('format');
+      } catch { finish('format'); }
+    });
+    child.stdin.end(JSON.stringify({id:row.id,endpoint:row.endpoint,key:catalogKey(row),own:row.auth === 'externallyConfigured'}) + '\n');
+  });
 }

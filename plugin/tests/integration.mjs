@@ -7,18 +7,18 @@ import {once} from 'node:events';
 import {join, dirname, basename, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
-import {environment, withCodex, storeKey} from '../runtime.mjs';
-import {listProviders, selectProvider, addProvider} from '../providers.mjs';
+import {environment, withCodex, storeKey, probeModels, modelStorage} from '../runtime.mjs';
+import {listProviders, selectProvider, addProvider, createModelMonitor} from '../providers.mjs';
 import {createController} from '../main.mjs';
 
 const temp = resolve(tmpdir());
 const dir = await mkdtemp(join(temp, 'OrcaProviderTest-'));
 const config = join(dir,'config.toml');
-const vault = join(dir,'test vault');
+const vault = join(dir,'test vault','Codex-AgentRouter','Providers');
 const key = randomBytes(30).toString('hex');
 const run = task => withCodex(task,dir);
 const env = {...environment(), CODEX_HOME:dir, RUST_LOG:'off'};
-let checks=0, received=false, wrongAuth=false;
+let checks=0, received=false, wrongAuth=false, requests=0, diverted=0, alias='Astro', failure=0;
 function check(value, label) {
   if (!value) throw Error(label);
   checks++;
@@ -35,7 +35,16 @@ function token() {
 const server=createServer((req,res)=>{
   req.resume();
   const authorized=req.headers.authorization === 'Bearer ' + key;
-  if (req.url?.startsWith('/v1/responses')) {
+  if (req.url === '/v1/models' && req.method === 'GET') {
+    requests++;
+    if (!authorized) { res.writeHead(401); res.end(); return; }
+    if (failure) { res.writeHead(failure,{Location:'/other/models'}); res.end(JSON.stringify({error:'test'})); return; }
+    res.writeHead(200,{'Content-Type':'application/json'});
+    res.end(JSON.stringify({data:[{id:'main',actual_model:alias},{id:alias},{id:alias}]}));
+  } else if (req.url === '/other/models') {
+    if (req.headers.authorization) wrongAuth=true;
+    diverted++; res.writeHead(401); res.end();
+  } else if (req.url?.startsWith('/v1/responses')) {
     if (!authorized) wrongAuth=true;
     received=authorized;
     if (!authorized) {res.writeHead(401); res.end();return;}
@@ -59,14 +68,14 @@ let child;
 try {
   server.listen(0,'127.0.0.1'); await once(server,'listening');
   const base='http://127.0.0.1:'+server.address().port+'/v1';
-  await mkdir(vault);
+  await mkdir(vault,{recursive:true});
   const original='model_provider = "local_demo"\nmodel = "gpt-5"\n[model_providers.local_demo]\nname = "Local Demo"\nbase_url = "'+base+'"\nwire_api = "responses"\n';
   await writeFile(config,original,{flag:'wx'});
   const initial=await run(listProviders);
   check(initial.current.id==='local_demo' && initial.rows.some(p=>p.id==='openai'),'initial list');
   const blob=token();
   let auth;
-  const save=async(id,data)=>{auth=await storeKey(id,data,vault);return auth;};
+  const save=async(id,data,endpoint)=>{auth=await storeKey(id,data,endpoint,vault);return auth;};
   const result=await run(call=>addProvider(call,{name:'Локальный тест',url:base,sealed:blob,select:false},save));
   const added=result.state.rows.find(p=>p.name==='Локальный тест');
   check(added && result.state.active===initial.active,'add preserves default');
@@ -77,6 +86,36 @@ try {
   check(!after.includes(key) && !after.includes(blob) && after.includes(added.id) && after.includes('ProviderAuth-'),'no token in config');
   const badParent=spawnSync(auth.command,[added.id],{cwd:dir,env,timeout:6000,windowsHide:true});
   check(badParent.status===2 && badParent.stdout.length===0,'helper refuses direct access');
+  const probe=(row,source,signal)=>probeModels(row,source,signal,{local:join(dir,'test vault'),run});
+  const disk=join(dir,'models.json');
+  const options={...modelStorage(disk),probe,list:async()=>({rows:[added]}),onChange:()=>{}};
+  let monitor=createModelMonitor(options);
+  try {
+    await monitor.start({rows:[added]});
+    await monitor.configure({enabled:false,minutes:17});
+    await monitor.check();
+    let view=monitor.view();
+    check(requests===1 && view.unread===0 && view.rows[0].names.join(',')==='Astro,main → Astro','authenticated catalog and first baseline');
+    failure=503; await monitor.check(); view=monitor.view();
+    check(view.rows[0].names[0]==='Astro' && !!view.rows[0].error && !view.unread,'preserve last good catalog');
+    failure=302; await monitor.check();
+    check(diverted===0 && monitor.view().rows[0].error.includes('перенаправляет'),'never follow catalog redirect');
+    failure=0; alias='Sol'; await monitor.check(); view=monitor.view();
+    check(view.unread===1 && view.events[0].added.includes('Sol') && view.events[0].removed.includes('Astro'),'live catalog change');
+    monitor.dispose(); monitor=createModelMonitor(options);
+    await monitor.start({rows:[added]}); view=monitor.view();
+    check(view.minutes===17 && !view.enabled && view.unread===1,'persist preferences and changes');
+    await monitor.read(); await monitor.check();
+    check(monitor.view().unread===0 && monitor.view().events.length===1,'acknowledge and suppress duplicates');
+    alias=key; await monitor.check(); view=monitor.view();
+    check(view.unread===0 && view.rows[0].names[0]==='Sol' && !!view.rows[0].error,'reject reflected authorization');
+    const saved=await readFile(disk,'utf8');
+    check(![key,blob,base,added.id].some(secret=>saved.includes(secret)) && !JSON.stringify(view).includes(key),'no secrets or raw provider config in catalog history');
+    const changed={...added,endpoint:base.replace('/v1','/other')};
+    const err=await probe(changed,'http',new AbortController().signal).then(()=>'',e=>e.message);
+    check(err==='auth' && diverted===1 && !wrongAuth,'changed address cannot reuse protected key');
+    check((await run(listProviders)).active===initial.active && (await readFile(config,'utf8'))===after,'model probes never select or modify config');
+  } finally { monitor.dispose(); }
   const status=[],commands={},frames=[];
   let input;
   controller=createController({host:{call:async(m,p)=>{if(m==='statusBar.update')status.push(p);}},commands:{register:(id,cb)=>{commands[id]=cb;}}},

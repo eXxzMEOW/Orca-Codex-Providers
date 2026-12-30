@@ -7,7 +7,7 @@ internal static class Protect
 {
     // The UI never materializes the password as a managed string or sends it to
     // Node. Wipe the temporary clear-text buffers on every exit path.
-    internal static string Seal(SecureString password)
+    internal static string Seal(SecureString password, byte[] entropy = null)
     {
         if (password.Length == 0) return null;
         if (password.Length > 8192) throw new ArgumentException();
@@ -22,7 +22,7 @@ internal static class Protect
                 if (c < 33 || c > 126) throw new ArgumentException();
                 key[i] = (byte)c;
             }
-            return Convert.ToBase64String(ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser));
+            return Convert.ToBase64String(ProtectedData.Protect(key, entropy, DataProtectionScope.CurrentUser));
         }
         finally
         {

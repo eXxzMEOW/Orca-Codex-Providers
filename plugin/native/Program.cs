@@ -90,7 +90,7 @@ internal sealed class Program
     {
         try
         {
-            var reader = new JavaScriptSerializer();
+            var reader = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
             using (var stream = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)))
             {
                 string line;
@@ -115,8 +115,10 @@ internal sealed class Program
     }
 
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--models") return Catalog.Run();
+        if (args.Length != 0) return 1;
         try { Anchor.EnableDpi(); return new Program().Run(); }
         catch { return 1; }
     }
