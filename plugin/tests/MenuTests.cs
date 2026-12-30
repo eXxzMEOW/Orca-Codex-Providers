@@ -51,6 +51,17 @@ internal static class MenuTests
     }
     private static void Run()
     {
+        foreach (int dpi in new[] {96,120,144,192})
+        {
+            int pad = (int)Math.Round(6.0*dpi/96);
+            var work = new System.Drawing.Rectangle(-1600, -160, 1600, 860);
+            var area = Anchor.Fit(work, -2000, 900, 340*dpi/96, 450*dpi/96, pad);
+            Check(area.Bottom == work.Bottom-pad && area.Left == work.Left+pad, "Taskbar and left edge");
+            area = Anchor.Fit(work, -10, -200, 400, 100, pad);
+            Check(area.Top == work.Top+pad && area.Right == work.Right-pad, "Taskbar top and right");
+            area = Anchor.Fit(work, -100, 100, 2000, 1200, pad);
+            Check(area.Height == work.Height-2*pad && area.Width == work.Width-2*pad && work.Contains(area), "Fit small work area");
+        }
         menu = new MenuView(obj => last = new JavaScriptSerializer().Serialize(obj), () => dismissed++);
         var query = Control<TextBox>("Query");
         var rows = Control<StackPanel>("Rows");
@@ -92,6 +103,11 @@ internal static class MenuTests
         Click("Add");
         Check(menu.InForm, "Open form");
         Capture("form-dark");
+        var card = (FrameworkElement)menu.Window.Content;
+        card.Measure(new Size(menu.Window.Width,230));
+        card.Arrange(new Rect(0,0,menu.Window.Width,230));
+        card.UpdateLayout();
+        Check(Control<ScrollViewer>("Viewport").ScrollableHeight > 0, "Scroll form above taskbar on short displays");
         Click("Save");
         Check(Control<TextBlock>("Notice").Visibility == Visibility.Visible, "Missing name");
         name.Text = "Xingchiapi";

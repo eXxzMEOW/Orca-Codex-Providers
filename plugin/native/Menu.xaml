@@ -105,6 +105,7 @@
   <Border x:Name="Card" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Edge}" BorderThickness="1"
           CornerRadius="13" Margin="10,9,10,14">
     <Border.Effect><DropShadowEffect Color="Black" Opacity="0.32" ShadowDepth="3" Direction="270" BlurRadius="14"/></Border.Effect>
+    <ScrollViewer x:Name="Viewport" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
     <StackPanel>
       <Grid Margin="15,11,8,0">
         <StackPanel x:Name="ListHeading">
@@ -203,5 +204,6 @@
               Foreground="{DynamicResource OnAction}" Background="{DynamicResource Action}" HorizontalContentAlignment="Center">
       </Button>
     </StackPanel>
+    </ScrollViewer>
   </Border>
 </Window>

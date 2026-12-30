@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
-using Screen = System.Windows.Forms.Screen;
 using Rectangle = System.Drawing.Rectangle;
 
 // Orca 1.4.313 gives workers a status command, but no popup or anchor rect.
@@ -12,6 +11,9 @@ internal sealed class Anchor
 {
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X,Y; }
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left,Top,Right,Bottom; }
+    [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo { public int Size; public Rect Monitor, Work; public uint Flags; }
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
@@ -26,8 +28,7 @@ internal sealed class Anchor
     [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
     [DllImport("gdi32.dll")] private static extern uint GetPixel(IntPtr dc, int x, int y);
 
-    private readonly IntPtr owner;
-    private readonly Rectangle work;
+    private readonly IntPtr host;
     private readonly double scale;
     private readonly int left, bottom;
     internal readonly bool Dark, CanFocus;
@@ -42,6 +43,7 @@ internal sealed class Anchor
         uint pid;
         GetWindowThreadProcessId(foreground, out pid);
         IntPtr main = IntPtr.Zero;
+        int candidates = 0;
         foreach (Process process in Process.GetProcessesByName("Orca"))
         using (process)
         {
@@ -49,11 +51,11 @@ internal sealed class Anchor
             {
                 if (pid == process.Id && foreground != IntPtr.Zero) return foreground;
                 IntPtr handle = process.MainWindowHandle;
-                if (handle != IntPtr.Zero && !IsIconic(handle)) main = handle;
+                if (handle != IntPtr.Zero && !IsIconic(handle)) { main = handle; candidates++; }
             }
             catch (InvalidOperationException) { }
         }
-        return main;
+        return candidates == 1 ? main : IntPtr.Zero;
     }
 
     // Only the color of the blank bottom margin of the status bar is needed.
@@ -73,19 +75,19 @@ internal sealed class Anchor
     internal Anchor()
     {
         IntPtr foreground = GetForegroundWindow();
-        owner = OrcaWindow(foreground);
-        CanFocus = owner != IntPtr.Zero && owner == foreground;
-        work = (owner == IntPtr.Zero ? Screen.PrimaryScreen : Screen.FromHandle(owner)).WorkingArea;
+        host = OrcaWindow(foreground);
+        CanFocus = host != IntPtr.Zero && host == foreground;
         scale = 1;
-        try { if (owner != IntPtr.Zero) scale = Math.Max(1, GetDpiForWindow(owner)/96.0); }
+        try { if (host != IntPtr.Zero) scale = Math.Max(1, GetDpiForWindow(host)/96.0); }
         catch (EntryPointNotFoundException) { }
         Rect area;
         Point origin = new Point();
-        if (owner == IntPtr.Zero || !GetClientRect(owner, out area) || !ClientToScreen(owner, ref origin))
+        if (host == IntPtr.Zero || !GetClientRect(host, out area) || !ClientToScreen(host, ref origin))
         {
-            Dark = true; left = work.Left + 2; bottom = work.Bottom - 15; return;
+            var work = WorkArea();
+            Dark = true; left = work.Left + Px(2); bottom = work.Bottom - Px(15); return;
         }
-        Dark = IsDark(owner, area);
+        Dark = IsDark(host, area);
         left = origin.X + Px(2);
         bottom = origin.Y + area.Bottom - Px(24 + 5 - 14);
         Point cursor;
@@ -96,12 +98,40 @@ internal sealed class Anchor
 
     private int Px(double dip) { return (int)Math.Round(dip * scale); }
 
+    private Rectangle WorkArea()
+    {
+        // Read rcWork again after display or taskbar changes. All coordinates
+        // used for placement are physical pixels, including negative origins.
+        var info = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
+        if (GetMonitorInfo(MonitorFromWindow(host, 2), ref info))
+            return Rectangle.FromLTRB(info.Work.Left, info.Work.Top, info.Work.Right, info.Work.Bottom);
+        return System.Windows.Forms.Screen.FromHandle(host).WorkingArea;
+    }
+
+    internal static Rectangle Fit(Rectangle work, int left, int bottom, int width, int height, int margin)
+    {
+        int pad = Math.Max(0, Math.Min(margin, (Math.Min(work.Width,work.Height)-1)/2));
+        work.Inflate(-pad,-pad);
+        width = Math.Min(width,work.Width);
+        height = Math.Min(height,work.Height);
+        int x = Math.Max(work.Left, Math.Min(left, work.Right - width));
+        int y = Math.Max(work.Top, Math.Min(bottom, work.Bottom) - height);
+        return new Rectangle(x,y,width,height);
+    }
+
+    private void Limit(Window window, Rectangle work)
+    {
+        var size = Fit(work, left, bottom, work.Width, work.Height, Px(6));
+        window.MaxWidth = Math.Max(1, Math.Floor(size.Width / scale));
+        window.MaxHeight = Math.Max(1, Math.Floor(size.Height / scale));
+    }
+
     internal void Attach(Window window)
     {
-        var helper = new WindowInteropHelper(window);
-        if (owner != IntPtr.Zero && helper.Owner != owner) helper.Owner = owner;
+        // Use Orca only as a reference rectangle. Assigning a cross-process
+        // HWND owner links the popup's activation and minimize chain to Orca.
         window.ShowActivated = CanFocus;
-        window.MaxHeight = work.Height / scale;
+        Limit(window, WorkArea());
         Place(window);
     }
 
@@ -110,8 +140,10 @@ internal sealed class Anchor
         var handle = new WindowInteropHelper(window).Handle;
         Rect frame;
         if (handle == IntPtr.Zero || !GetWindowRect(handle, out frame)) return;
-        int x = Math.Max(work.Left, Math.Min(left, work.Right - (frame.Right - frame.Left)));
-        int y = Math.Max(work.Top, Math.Min(bottom, work.Bottom) - (frame.Bottom - frame.Top));
-        if (x != frame.Left || y != frame.Top) SetWindowPos(handle, IntPtr.Zero, x, y, 0, 0, 0x0015); // no size, z-order or activation
+        var work = WorkArea();
+        Limit(window, work);
+        var target = Fit(work, left, bottom, frame.Right-frame.Left, frame.Bottom-frame.Top, Px(6));
+        if (target.Left != frame.Left || target.Top != frame.Top || target.Width != frame.Right-frame.Left || target.Height != frame.Bottom-frame.Top)
+            SetWindowPos(handle, IntPtr.Zero, target.X, target.Y, target.Width, target.Height, 0x0014); // no z-order or activation
     }
 }

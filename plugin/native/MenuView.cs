@@ -94,6 +94,7 @@ internal sealed partial class MenuView
         Message(null);
         Key.Clear(); Name.Clear(); Endpoint.Clear(); SelectNew.IsChecked = false;
         cursor = -1;
+        Get<ScrollViewer>("Viewport").ScrollToTop();
         Query.Clear(); Scroller.ScrollToTop();
     }
 
@@ -106,6 +107,7 @@ internal sealed partial class MenuView
 
     private void Form(bool show)
     {
+        Get<ScrollViewer>("Viewport").ScrollToTop();
         Message(null);
         if (!show) { Key.Clear(); Name.Clear(); Endpoint.Clear(); SelectNew.IsChecked = false; }
         Show(Editor, show); Show(Save, show); Show(Get<StackPanel>("FormHeading"), show);

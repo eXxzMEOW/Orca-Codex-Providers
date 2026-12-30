@@ -41,8 +41,18 @@ internal sealed class Program
         if (view == null)
         {
             view = new MenuView(Send, Hide);
-            view.Window.Deactivated += delegate { if (!view.InForm) Hide(); };
+            view.Window.Deactivated += delegate {
+                // Finish Windows' activation change before hiding the popup.
+                // A delayed event from a previous opening must not hide a new one.
+                var opened = anchor;
+                app.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => {
+                    if (visible && opened == anchor && !view.Window.IsActive && !view.InForm) Hide();
+                }));
+            };
             view.Window.SizeChanged += delegate { if (visible) anchor.Place(view.Window); };
+            view.Window.DpiChanged += delegate {
+                app.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => { if (visible) anchor.Place(view.Window); }));
+            };
             view.Window.Closed += delegate { app.Shutdown(); };
         }
         view.Theme(anchor.Dark);
@@ -51,7 +61,6 @@ internal sealed class Program
         anchor.Attach(view.Window);
         view.Window.Show();
         anchor.Place(view.Window);
-        if (anchor.CanFocus) view.Window.Activate();
         view.FocusInput();
     }
 
