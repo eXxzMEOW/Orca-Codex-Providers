@@ -26,6 +26,7 @@ public sealed class CatalogRow
     public string name { get; set; }
     public string detail { get; set; }
     public string source { get; set; }
+    public bool windowsKey { get; set; }
     public long at { get; set; }
     public long attempted { get; set; }
     public string error { get; set; }
@@ -291,7 +292,16 @@ internal sealed partial class MenuView
         error.Text = !String.IsNullOrEmpty(monitor.message) ? monitor.message : String.IsNullOrEmpty(row.error) ? "" :
             (row.attempted > 0 ? When(row.attempted) + " · " : "") + row.error;
         Show(error, error.Text.Length > 0);
-        Show(Get<Button>("EditModelKey"), row.source == "http");
+        var edit = Get<Button>("EditModelKey");
+        Show(edit, row.source == "http");
+        edit.Content = row.windowsKey ? "Отдельный ключ" : "Ключ для /models";
+        if (InAccess) {
+            var hint = Get<TextBlock>("ModelAccessHint");
+            hint.Text = !row.windowsKey ? "Только для GET /models по этому адресу. Ключ защищён Windows DPAPI. Настройки и ключи чатов Codex сохранятся." :
+                Get<Button>("RemoveModelKey").Visibility == Visibility.Visible ?
+                "Сейчас для /models задан отдельный ключ. Удалите его, чтобы снова использовать ключ подключения из Windows. Ключ чатов сохранится." :
+                "По умолчанию используется ключ подключения из Windows. Вводить его повторно не нужно. Здесь можно указать другой ключ только для /models.";
+        }
         var check = Get<Button>("CheckDetail");
         check.Content = monitor.checking ? "Проверка…" : "Проверить";
         check.IsEnabled = !monitor.checking && row.source != "blocked";

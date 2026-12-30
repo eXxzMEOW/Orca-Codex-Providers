@@ -22,18 +22,20 @@ internal sealed class CatalogRequest
 
 // The background mode of ProviderMenu never opens a window. It only performs
 // GET /models. There is no raw-token or arbitrary HTTP operation in its IPC.
-internal static class Catalog
+internal static partial class Catalog
 {
     private const int Limit = 2*1024*1024;
-    private static string Root
+    private static string Local
     {
         get {
             var local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
             if (String.IsNullOrEmpty(local) || !Path.IsPathRooted(local) || local.StartsWith(@"\\",StringComparison.Ordinal))
                 throw new InvalidOperationException();
-            return Path.Combine(local,"Codex-AgentRouter");
+            return local;
         }
     }
+
+    private static string Root { get { return Path.Combine(Local,"Codex-AgentRouter"); } }
 
     private static string AccessPath(string key)
     {
@@ -60,26 +62,40 @@ internal static class Catalog
         finally { Array.Clear(data,0,data.Length); if (File.Exists(tmp)) File.Delete(tmp); }
     }
 
-    private static string Access(CatalogRequest entry)
+    // Only a missing file permits fallback. A damaged or inaccessible override
+    // must never silently cause a request with the chat credential instead.
+    private static bool KeyFile(string path, int maxLength)
+    {
+        FileAttributes attributes;
+        try { attributes = File.GetAttributes(path); }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+        if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0) throw new InvalidOperationException();
+        long length = new FileInfo(path).Length;
+        if (length < 64 || length > maxLength) throw new InvalidOperationException();
+        return true;
+    }
+
+    private static string Access(CatalogRequest entry, IPlatform platform, out bool separate)
     {
         string path = AccessPath(entry.key);
         byte[] entropy = Encoding.ASCII.GetBytes(entry.key);
-        if (!File.Exists(path))
+        separate = KeyFile(path,24576);
+        if (!separate)
         {
-            // Only opt in a connection saved by this plugin with a matching
-            // binding. Never invoke someone else's auth command or read tokens
-            // from environment variables, Codex profiles or other vaults.
-            if (!entry.own || !Regex.IsMatch(entry.id,@"\Aorca_[0-9a-f]{32}\z")) return null;
+            // Query validated the pinned HTTPS endpoint before any lookup.
+            if (!entry.own) return null;
+            if (entry.id == "xingchi") return WindowsKey(platform.Xingchi());
+            if (entry.id == "agentrouter") return WindowsKey(AgentRouter());
+            if (!Regex.IsMatch(entry.id,@"\Aorca_[0-9a-f]{32}\z")) return null;
             var prefix = Path.Combine(Root,"Providers",entry.id);
             var binding = new FileInfo(prefix + ".models");
             if (!binding.Exists || binding.Length != 64 || (binding.Attributes & FileAttributes.ReparsePoint) != 0 ||
                 File.ReadAllText(binding.FullName,Encoding.ASCII) != entry.key) return null;
             path = prefix + ".dpapi";
+            if (!KeyFile(path,24576)) throw new InvalidOperationException();
             entropy = null;
         }
-        var file = new FileInfo(path);
-        if (!file.Exists || file.Length < 64 || file.Length > 24576 || (file.Attributes & FileAttributes.ReparsePoint) != 0)
-            throw new InvalidOperationException();
         byte[] token = ProtectedData.Unprotect(File.ReadAllBytes(path),entropy,DataProtectionScope.CurrentUser);
         try
         {
@@ -123,7 +139,7 @@ internal static class Catalog
     private static bool Safe(string value, string credential)
     {
         return !String.IsNullOrEmpty(value) && value.Length <= 180 && !value.Contains("://") &&
-            (String.IsNullOrEmpty(credential) || !value.Contains(credential)) &&
+            (String.IsNullOrEmpty(credential) || value.IndexOf(credential,StringComparison.OrdinalIgnoreCase) < 0) &&
             Regex.IsMatch(value,@"\A[\p{L}\p{N}._\-+@:/()\[\]★→ ~#]+\z") &&
             !Regex.IsMatch(value,@"(?:\b(?:sk-|bearer\s|sess-|gh[pousr]_|github_pat_)|[A-Za-z0-9]{48,})",RegexOptions.IgnoreCase);
     }
@@ -155,15 +171,16 @@ internal static class Catalog
     }
 
     private static object Failure(string code) { return new { error=code }; }
-    private static async Task<object> Query(CatalogRequest entry)
+    internal static async Task<object> Query(CatalogRequest entry, IPlatform platform)
     {
         Uri url = Endpoint(entry);
         if (url == null) return Failure("blocked");
         string credential;
-        try { credential = Access(entry); }
+        bool separate;
+        try { credential = Access(entry,platform,out separate); }
         catch { return Failure("protection"); }
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-        using (var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect=false, UseCookies=false, UseDefaultCredentials=false }))
+        using (var http = new HttpClient(platform.CreateHandler()))
         {
             http.Timeout = TimeSpan.FromSeconds(10);
             http.MaxResponseContentBufferSize = Limit;
@@ -175,7 +192,7 @@ internal static class Catalog
             {
                 int status = (int)response.StatusCode;
                 if (status >= 300 && status < 400) return Failure("redirect");
-                if (status == 401) return Failure("auth");
+                if (status == 401) return Failure(credential == null ? "auth" : separate ? "separateAuth" : "providerAuth");
                 if (status == 403) return Failure("forbidden");
                 if (status == 404 || status == 405) return Failure("unsupported");
                 if (status == 429) return Failure("rate");
@@ -194,7 +211,7 @@ internal static class Catalog
         try
         {
             using (var input = new StreamReader(Console.OpenStandardInput(),new UTF8Encoding(false)))
-                result = Query(json.Deserialize<CatalogRequest>(input.ReadLine())).GetAwaiter().GetResult();
+                result = Query(json.Deserialize<CatalogRequest>(input.ReadLine()),new WindowsPlatform()).GetAwaiter().GetResult();
         }
         catch (OperationCanceledException) { result = Failure("timeout"); }
         catch { result = Failure("network"); }

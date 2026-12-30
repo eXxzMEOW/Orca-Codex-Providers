@@ -146,7 +146,7 @@ export function catalogKey(row) {
 }
 
 export function catalogSource(row) {
-  if (row.blocked) return 'blocked';
+  if (row.blocked || (known.has(row.id) && row.endpoint !== known.get(row.id)[1])) return 'blocked';
   if (row.type === 'openai' || row.type === 'bedrock' || row.type === 'gcp' || (row.id === 'openai' && !row.endpoint)) return 'codex';
   if (!row.endpoint || row.endpoint.length > 1024 || /[?#@\\\s]/.test(row.endpoint)) return 'blocked';
   const url = address(row.endpoint);
@@ -155,11 +155,27 @@ export function catalogSource(row) {
   return 'http';
 }
 
+// modelProvider/list reports the auth mode, not a secret or a command to run.
+// Native code independently verifies the ID, address and catalog binding.
+function windowsKey(row) {
+  return !row.blocked && known.has(row.id) && row.endpoint === known.get(row.id)[1] &&
+    row.type === 'customGateway' && row.auth === 'externallyConfigured';
+}
+
+function canUseConnectionKey(row) {
+  return windowsKey(row) || (!row.blocked && /^orca_[0-9a-f]{32}$/.test(row.id) && row.auth === 'externallyConfigured');
+}
+
+export function catalogRequest(row) {
+  return {id:row.id, endpoint:row.endpoint, key:catalogKey(row), own:canUseConnectionKey(row)};
+}
+
 const validKey = key => typeof key === 'string' && /^[0-9a-f]{64}$/.test(key);
 const validTime = value => Number.isSafeInteger(value) && value > 0 && value < 8640000000000000;
 const validInterval = minutes => Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440;
 const modelErrors = new Map([
   ['blocked','Нет безопасного адреса для /models'], ['auth','Нужен ключ для /models'],
+  ['providerAuth','Ключ подключения отклонён для /models'], ['separateAuth','Отдельный ключ отклонён для /models'],
   ['forbidden','Нет доступа к /models'], ['unsupported','Провайдер не поддерживает /models'],
   ['rate','Превышен лимит запросов'], ['timeout','Сервис не ответил вовремя'],
   ['format','Неполный или неверный список моделей'], ['empty','Пустой ответ, ждём подтверждения'],
@@ -267,8 +283,10 @@ export function createModelMonitor({list, probe, load, save, onChange, now = Dat
       const source = catalogSource(row);
       const entry = snapshots.get(key)?.source === source ? snapshots.get(key) : undefined;
       const error = source === 'blocked' ? 'blocked' : entry?.error;
-      return {key, name:row.name, detail:row.detail, source, at:entry?.at || 0,
-        attempted:entry?.attempted || entry?.at || 0, error:modelErrors.get(error) || '', names:entry?.names || []};
+      const automatic = windowsKey(row);
+      return {key, name:row.name, detail:row.detail, source, windowsKey:automatic, at:entry?.at || 0,
+        attempted:entry?.attempted || entry?.at || 0, names:entry?.names || [],
+        error:automatic && error === 'auth' ? 'Ключ подключения не найден в Windows' : modelErrors.get(error) || ''};
     });
     return {enabled, minutes, checked, checking:!!active, rows, events:changes, unread:changes.filter(item=>item.unread).length,
       message:storageError ? 'Не удалось сохранить настройки или историю.' : listError ? 'Не удалось перечитать провайдеров Codex.' : ''};
@@ -287,6 +305,7 @@ export function createModelMonitor({list, probe, load, save, onChange, now = Dat
     const before = await list();
     if (signal.aborted) return;
     const results = new Map(), todo = before.rows.filter(row => !target || catalogKey(row) === target);
+    const access = new Map(todo.map(row => [catalogKey(row),canUseConnectionKey(row)]));
     async function next() {
       while (!signal.aborted && todo.length) {
         const row = todo.shift(), key = catalogKey(row), source = catalogSource(row);
@@ -304,11 +323,12 @@ export function createModelMonitor({list, probe, load, save, onChange, now = Dat
     const current = await list();
     if (signal.aborted) return;
     observe(current);
-    const valid = new Map(latest.map(row => [catalogKey(row),catalogSource(row)]));
+    const valid = new Map(latest.map(row => [catalogKey(row),row]));
     events = events.filter(event => valid.has(event.key));
     for (const key of snapshots.keys()) if (!valid.has(key)) snapshots.delete(key);
     for (const [key,result] of results) {
-      if (valid.get(key) !== result.source) continue;
+      const row = valid.get(key);
+      if (!row || catalogSource(row) !== result.source || canUseConnectionKey(row) !== access.get(key)) continue;
       const previous = snapshots.get(key);
       // A transient 200 with an empty array is common during a provider reload.
       if (previous?.names.length && !result.names?.length && !result.error && previous.error !== 'empty') result.error = 'empty';

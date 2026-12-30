@@ -8,7 +8,7 @@ import {join, dirname, basename, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {environment, withCodex, storeKey, probeModels, modelStorage} from '../runtime.mjs';
-import {listProviders, selectProvider, addProvider, createModelMonitor} from '../providers.mjs';
+import {listProviders, selectProvider, addProvider, catalogRequest, catalogSource, createModelMonitor} from '../providers.mjs';
 import {createController} from '../main.mjs';
 
 const temp = resolve(tmpdir());
@@ -70,6 +70,23 @@ try {
   const base='http://127.0.0.1:'+server.address().port+'/v1';
   await mkdir(vault,{recursive:true});
   const original='model_provider = "local_demo"\nmodel = "gpt-5"\n[model_providers.local_demo]\nname = "Local Demo"\nbase_url = "'+base+'"\nwire_api = "responses"\n';
+  // Learn the auth mode from a real app-server with only loopback addresses.
+  // The pinned HTTPS forms below are used strictly for building IPC metadata.
+  const authDir=join(dir,'legacy'); await mkdir(authDir);
+  const authFile=join(authDir,'config.toml');
+  const adapters=[['xingchi','https://api.xingchiapi.com/v1'],['agentrouter','https://agentrouter.org/v1']];
+  const fixture=original+adapters.map(([id])=>'[model_providers.'+id+']\nname = "'+id+'"\nbase_url = "'+base+'"\n'+
+    'wire_api = "responses"\nauth = { command = "unused-fixture.exe", args = [] }\n').join('');
+  await writeFile(authFile,fixture,{flag:'wx'});
+  const connections=await withCodex(listProviders,authDir);
+  for (const [id,endpoint] of adapters) {
+    const row=connections.rows.find(p=>p.id===id);
+    check(row && row.type==='customGateway' && row.auth==='externallyConfigured','external auth mode from app server');
+    check(catalogSource(row)==='blocked' && !catalogRequest(row).own,'legacy address cannot change');
+    const meta=catalogRequest({...row,endpoint,blocked:false});
+    check(meta.own && !JSON.stringify(meta).includes('unused-fixture'),'only pinned request metadata');
+  }
+  check((await readFile(authFile,'utf8'))===fixture && connections.active==='local_demo' && requests===0,'no auth command needed to list providers');
   await writeFile(config,original,{flag:'wx'});
   const initial=await run(listProviders);
   check(initial.current.id==='local_demo' && initial.rows.some(p=>p.id==='openai'),'initial list');
@@ -96,6 +113,8 @@ try {
     await monitor.check();
     let view=monitor.view();
     check(requests===1 && view.unread===0 && view.rows[0].names.join(',')==='Astro,main → Astro','authenticated catalog and first baseline');
+    failure=401; await monitor.check(); view=monitor.view();
+    check(requests===2 && view.rows[0].names[0]==='Astro' && view.rows[0].error.includes('Ключ подключения'),'distinguish rejected credential without retry');
     failure=503; await monitor.check(); view=monitor.view();
     check(view.rows[0].names[0]==='Astro' && !!view.rows[0].error && !view.unread,'preserve last good catalog');
     failure=302; await monitor.check();

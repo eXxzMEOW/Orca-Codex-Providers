@@ -14,7 +14,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
-internal static class MenuTests
+internal static partial class MenuTests
 {
     private static MenuView menu;
     private static string images;
@@ -188,6 +188,7 @@ internal static class MenuTests
                 Catalog.SaveKey(entry.key,password); Catalog.RemoveKey(entry.key);
                 Check(!Catalog.HasKey(entry.key),"Replace and remove independent key");
             }
+            CatalogAccessTests(temp);
         }
         finally
         {
@@ -252,6 +253,11 @@ internal static class MenuTests
         try {
             Environment.SetEnvironmentVariable("LOCALAPPDATA",temp);
             Click("EditModelKey"); Capture("catalog-key");
+            Check(Control<TextBlock>("ModelAccessHint").Text.Contains("DPAPI"),"Standard separate credential help");
+            custom.windowsKey=true; custom.name="Xingchiapi"; custom.detail="api.xingchiapi.com";
+            custom.error="Ключ подключения не найден в Windows"; update(); Capture("catalog-windows-key");
+            Check(Control<TextBlock>("ModelAccessHint").Text.Contains("По умолчанию") &&
+                  Control<Button>("EditModelKey").Content.ToString()=="Отдельный ключ","Explain optional Windows override");
             password.Password="two parts"; Click("SaveModelKey");
             Check(menu.InAccess && Control<TextBlock>("AccessNotice").Text.Contains("пробелов") && !Catalog.HasKey(custom.key),"Reject invalid catalog key");
             string secret=Guid.NewGuid().ToString("N"); password.Password=secret; update();
@@ -259,7 +265,10 @@ internal static class MenuTests
             Click("SaveModelKey");
             using (var value=password.SecurePassword) Check(value.Length==0 && !menu.InAccess && Catalog.HasKey(custom.key),"Protect and clear separate key");
             Check(last.Contains("models-check") && last.Contains(custom.key) && !last.Contains(secret) && !last.Contains("sealed"),"No catalog credential in IPC");
-            Click("EditModelKey"); Click("RemoveModelKey");
+            custom.error=""; update(); Capture("catalog-with-override");
+            Click("EditModelKey"); Capture("catalog-windows-override");
+            Check(Control<TextBlock>("ModelAccessHint").Text.Contains("задан отдельный"),"Explain return to Windows after removal");
+            Click("RemoveModelKey");
             Check(menu.InAccess && Catalog.HasKey(custom.key),"Require deliberate key removal");
             Click("RemoveModelKey"); Check(!Catalog.HasKey(custom.key) && !menu.InAccess,"Remove only independent key");
             Click("EditModelKey"); password.Password=secret;

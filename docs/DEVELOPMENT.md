@@ -25,11 +25,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Test-Project.ps1
 | Кнопка, команды и подключение worker | [orca-plugin.json](../plugin/orca-plugin.json), [main.mjs](../plugin/main.mjs) |
 | Получение списка, правила выбора и валидация | [providers.mjs](../plugin/providers.mjs) |
 | Запуск Codex, обмен JSON по stdio, хранение защищённых данных | [runtime.mjs](../plugin/runtime.mjs) |
-| Опрос и история моделей, защищённый GET, настройки и просмотр | [providers.mjs](../plugin/providers.mjs), [runtime.mjs](../plugin/runtime.mjs), [Catalog.cs](../plugin/native/Catalog.cs), [ModelView.cs](../plugin/native/ModelView.cs) |
+| Опрос и история моделей, защищённый GET, настройки и просмотр | [providers.mjs](../plugin/providers.mjs), [runtime.mjs](../plugin/runtime.mjs), [Catalog.cs](../plugin/native/Catalog.cs), [WindowsCatalog.cs](../plugin/native/WindowsCatalog.cs), [ModelView.cs](../plugin/native/ModelView.cs) |
 | Список GitHub Releases, проверка EXE и экран обновлений | [Releases.cs](../plugin/native/Releases.cs), [UpdateView.cs](../plugin/native/UpdateView.cs) |
 | Окно, тема, привязка к Orca, ввод и строки | [Menu.xaml](../plugin/native/Menu.xaml), [MenuView.cs](../plugin/native/MenuView.cs), [Rows.cs](../plugin/native/Rows.cs), [Anchor.cs](../plugin/native/Anchor.cs), [Program.cs](../plugin/native/Program.cs) |
 | Защита новых ключей и отдельная программа для Codex | [Protect.cs](../plugin/native/Protect.cs), [ProviderAuth.cs](../plugin/native/ProviderAuth.cs) |
-| Тесты логики, WPF и временного профиля | [main.test.ts](../plugin/main.test.ts), [models.test.ts](../plugin/models.test.ts), [MenuTests.cs](../plugin/tests/MenuTests.cs), [integration.mjs](../plugin/tests/integration.mjs) |
+| Тесты логики, WPF и временного профиля | [main.test.ts](../plugin/main.test.ts), [models.test.ts](../plugin/models.test.ts), [MenuTests.cs](../plugin/tests/MenuTests.cs), [CatalogAccessTests.cs](../plugin/tests/CatalogAccessTests.cs), [integration.mjs](../plugin/tests/integration.mjs) |
 | Поиск Orca, проверка пакета, окно установки | [OrcaHost.cs](../installer/OrcaHost.cs), [Package.cs](../installer/Package.cs), [SetupWindow.cs](../installer/SetupWindow.cs), [Window.xaml](../installer/Window.xaml) |
 
 ### Контракт с Codex
@@ -37,6 +37,12 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Test-Project.ps1
 Worker вызывает `modelProvider/list`. Перед переключением он проверяет текущую запись и `canChangeDefault`, вызывает `modelProvider/default/set` и снова запрашивает список. При добавлении `config/value/write` создаёт отдельную запись с новым ID вида `orca_<32 hex>`. Смена по умолчанию выполняется только после сохранения и проверки записи, если пользователь отметил соответствующее поле.
 
 Для подключения с ключом форма WPF передаёт только защищённые данные. Codex получает путь к программе авторизации и идентификатор. Программа и файлы DPAPI в `%LOCALAPPDATA%\Codex-AgentRouter\Providers` должны переживать обновления плагина. При тайм-ауте записи результат может быть неизвестен. Сохранённый ключ нельзя автоматически удалять, пока не подтверждено отсутствие записи.
+
+### Авторизация каталогов с 2.3.0
+
+Существующий ключ для `/models` имеет приоритет. Повреждённый файл, ошибка чтения или отказ сервиса не разрешают повторную попытку с другим ключом. При отсутствии отдельного ключа для `xingchi` и `agentrouter` worker проверяет тип `customGateway`, режим `externallyConfigured` и [пару ID и адреса](../plugin/README.md#модели-и-уведомления). Нативный процесс заново проверяет ID, точный HTTPS-адрес и хеш пары до обращения к Windows. Хеш в поле `key` идентифицирует каталог. Секрет остаётся в нативном процессе до завершения запроса. Команды из TOML не исполняются.
+
+В [нативных тестах](../plugin/tests/CatalogAccessTests.cs) подменены источник данных Credential Manager и HTTP. Файл AgentRouter создаётся во временном каталоге с одноразовыми данными DPAPI. Тест проверяет адрес GET, выбор ключа, запрет повтора, обработку ошибок и отсутствие секрета в ответе. Сквозной тест узнаёт режим авторизации через настоящий app-server с локальными адресами. Для реального запроса с тестовым ключом используется только локальный сервер. Эти проверки не подтверждают состояние рабочих ключей или доступность сервисов.
 
 ### Какие проверки что подтверждают
 

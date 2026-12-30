@@ -1,6 +1,6 @@
 import {test,assert} from 'orca/testing';
 import {createController} from './main.mjs';
-import {catalogKey,catalogNames,catalogSource,codexCatalog,createModelMonitor,selection,statusItem} from './providers.mjs';
+import {catalogKey,catalogNames,catalogRequest,catalogSource,codexCatalog,createModelMonitor,selection,statusItem} from './providers.mjs';
 
 const gateway = {id:'a',name:'Шлюз',endpoint:'https://example.invalid/v1',detail:'example.invalid',type:'customGateway'};
 const cloud = {id:'openai',name:'OpenAI',type:'openai'};
@@ -168,6 +168,15 @@ test('Endpoint change or removal during the request discards stale results',asyn
   h.monitor.dispose();
 });
 
+test('A change of the connection auth mode discards a stale response without storing the mode',async()=>{
+  let row={...gateway,id:'agentrouter',endpoint:'https://agentrouter.org/v1',auth:'externallyConfigured'};
+  const h=harness({list:async()=>({rows:[row]}),probe:async()=>{row={...row,auth:'none'};return ['old'];}});
+  await h.start(); await h.monitor.check();
+  assert.equal(h.monitor.view().rows[0].windowsKey,false);assert.equal(h.disk().records.length,0);
+  await h.monitor.check();assert.deepEqual(h.monitor.view().rows[0].names,['old']);
+  assert.equal(JSON.stringify(h.disk()).includes('auth'),false);h.monitor.dispose();
+});
+
 test('One slow provider cannot serialize all probes, concurrency stays bounded and pause cancels',async()=>{
   let running=0,max=0; const calls:any[]=[];
   const h=harness({probe:async(row:any,source:string,signal:AbortSignal)=>{
@@ -224,6 +233,49 @@ test('Catalog access enforces endpoint rules and both legacy shortcuts',()=>{
   for (const item of ['bad\nmessage','sk-'+'fake','a'.repeat(60),'https://example.invalid','',undefined]) {
     let failed=false; try { catalogNames([item]); } catch { failed=true; } assert.equal(failed,true);
   }
+});
+
+test('Only the two pinned external gateways opt into Windows access, without passing the auth command',()=>{
+  for (const [id,baseUrl] of [['xingchi','https://api.xingchiapi.com/v1'],['agentrouter','https://agentrouter.org/v1']]) {
+    const settings={type:'customGateway',auth:{mode:'externallyConfigured',command:'ignored'}};
+    const row=selection({data:[{id,baseUrl:baseUrl+'/',settings}]}).rows[0];
+    assert.deepEqual(catalogRequest(row),{id,endpoint:baseUrl,key:catalogKey(row),own:true});
+    for (const item of [{...row,id:'alias'}, {...row,type:'other'}, {...row,blocked:true}, {...row,endpoint:baseUrl+'/other'},
+        ...['none','environmentVariable',undefined].map(auth=>({...row,auth}))]) {
+      assert.equal(catalogRequest(item).own,false);
+    }
+    for (const url of [baseUrl+'/other',baseUrl+'?q=1',baseUrl.replace('https:','http:'),baseUrl.replace('/v1','.invalid/v1')]) {
+      const changed=selection({data:[{id,baseUrl:url,settings}]}).rows[0];
+      assert.equal(catalogSource(changed),'blocked');assert.equal(catalogRequest(changed).own,false);
+    }
+  }
+  const own={...gateway,id:'orca_'+'f'.repeat(32),auth:'externallyConfigured'};
+  assert.equal(catalogRequest(own).own,true);
+  assert.equal(catalogRequest({...own,auth:'none'}).own,false);
+});
+
+test('Scheduled and manual checks use the same Windows access rules and preserve the last successful result',async()=>{
+  const row={...gateway,id:'xingchi',endpoint:'https://api.xingchiapi.com/v1',auth:'externallyConfigured'};
+  const calls:boolean[]=[];
+  let rejection='';
+  const h=harness({probe:async (current:any)=>{
+    calls.push(catalogRequest(current).own);
+    if (rejection) throw Error(rejection);
+    return ['Astro'];
+  }});
+  h.rows([row]);await h.start();
+  const first=[...h.timers.values()][0];h.timers.clear();first.fn();await h.monitor.check();
+  assert.deepEqual(calls,[true]);assert.equal(h.monitor.view().rows[0].windowsKey,true);
+  for(const [code,message] of [['providerAuth','Ключ подключения'],['separateAuth','Отдельный ключ'],['auth','Windows']]) {
+    rejection=code;await h.monitor.check(catalogKey(row));
+    const v=h.monitor.view();assert.equal(v.unread,0);assert.deepEqual(v.rows[0].names,['Astro']);
+    assert.equal(v.rows[0].error.includes(message),true);
+  }
+  h.rows([{...row,auth:'none'}]);await h.monitor.check();
+  assert.equal(h.monitor.view().rows[0].windowsKey,false);
+  assert.deepEqual(calls,[true,true,true,true,false]);
+  assert.equal(/windowsKey|xingchi|externallyConfigured|example\.invalid/.test(JSON.stringify(h.disk())),false);
+  h.monitor.dispose();
 });
 
 test('The built-in catalog uses provider-scoped pagination, with a guard against repeated cursors',async()=>{

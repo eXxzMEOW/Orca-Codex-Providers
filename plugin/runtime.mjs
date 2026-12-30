@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { catalogKey, codexCatalog } from './providers.mjs';
+import { catalogKey, catalogRequest, codexCatalog } from './providers.mjs';
 
 const local = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');
 const bin = join(dirname(fileURLToPath(import.meta.url)), 'native');
@@ -175,6 +175,6 @@ export function probeModels(row, source, signal, options = {}) {
         else finish('format');
       } catch { finish('format'); }
     });
-    child.stdin.end(JSON.stringify({id:row.id,endpoint:row.endpoint,key:catalogKey(row),own:row.auth === 'externallyConfigured'}) + '\n');
+    child.stdin.end(JSON.stringify(catalogRequest(row)) + '\n');
   });
 }
