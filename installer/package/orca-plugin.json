@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "codex-providers",
   "name": "Codex · Провайдеры",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Выбор и добавление провайдеров Codex для новых чатов. Проверка каталогов моделей каждые 10 минут с настройкой интервала и паузой. Ключи защищены Windows DPAPI.",
   "engines": { "orca": ">=1.4.300" },
   "execution": "trusted-worker",

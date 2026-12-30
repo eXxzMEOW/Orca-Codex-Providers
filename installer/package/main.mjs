@@ -51,7 +51,7 @@ function startMenu(onInput, onExit) {
 }
 
 export function createController(orca, { run = withCodex, save = storeKey, launch = startMenu, file = config, models } = {}) {
-  let state, menu, debounce, watch, dismissed = 0, visible = false, alive = true;
+  let state, menu, debounce, watch, ignoreStatusUntil = 0, visible = false, alive = true;
   let queue = Promise.resolve(), viewId = 0, listFailed = false, detail;
   // Keep all names in the worker. Only the open catalog needs its full list.
   function menuMonitor(view = monitor?.view()) {
@@ -113,12 +113,21 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
   }
   function open(form = false) {
     if (!alive) return;
-    if (!form && Date.now() - dismissed < 200) return;
+    // A click on the status bar can deactivate WPF before Orca delivers the
+    // command for that same click. An ordinary dismissal must allow an immediate retry.
+    const sameClick = !form && Date.now() < ignoreStatusUntil;
+    ignoreStatusUntil = 0;
+    if (sameClick) return;
     try {
       if (!menu) {
         const instance = launch(input => {
           if (!alive || menu !== instance) return;
-          if (input.op === 'dismissed') { visible = false; dismissed = Date.now(); return; }
+          if (input.op === 'dismissed') {
+            if (input.viewId !== viewId) return;
+            visible = false;
+            ignoreStatusUntil = input.statusClick ? Date.now() + 200 : 0;
+            return;
+          }
           if (!visible) return;
           if (input.op === 'models-detail' && monitor) {
             detail = input.key;
@@ -144,11 +153,12 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
         });
         menu = instance;
       }
-      if (visible && !form) { menu.send({op:'hide'}); return; }
+      // Only the native window knows whether Orca is covering it.
+      if (visible && !form) { menu.send({op:'toggle', viewId}); return; }
       visible = true;
       detail = undefined;
       viewId++;
-      menu.send({op:'open', form, monitor:menuMonitor(), ...(state ? menuState(state) : {})});
+      menu.send({op:'open', viewId, form, monitor:menuMonitor(), ...(state ? menuState(state) : {})});
       void request();
     } catch { return describe(Error('menu')); }
   }

@@ -13,10 +13,10 @@ namespace ProvidersSetup
     internal sealed class Package
     {
         internal const string Key = "local.codex-providers";
-        internal const string Release = "2.2.0";
-        internal const string Identity = "13966eb611aa4869a5153d01f6ea9b9439898c0ff8f1f1be21adc1686cb7909c";
+        internal const string Release = "2.2.1";
+        internal const string Identity = "bf81de0fa53b4024107d885ae8a1bab8020c0cd0fbfc5ccd30609f9f54d5826f";
         // The original developer installation has identical runtime files plus its source and tests.
-        internal const string FullIdentity = "2d468e32279db912dbe6b2f2050d0204d1ad857b62a5ed367d07badbc648c33e";
+        internal const string FullIdentity = "d242138f39331387b161d8228966ce02920794dc0756bcd37c004fc89aedc71a";
         // Version alone is insufficient: an older local build may contain the user's own edits.
         private static readonly Dictionary<string,string[]> Previous = new Dictionary<string,string[]> {
             { "1.0.0", new[] { "318ce52422e0273d78aa6ed3c56e36e4d6ea5e8dae9a6746320726b263994079" } },
@@ -24,7 +24,9 @@ namespace ProvidersSetup
             { "2.0.1", new[] { "6598a8b9b91507db08b4298966ff7b96e54afa9e8a90f26773f6fda4846519e2",
                                "ae4baac2de7cafad72596970245cccf8fc8d5af8831496d6de01795de90f900b" } },
             { "2.1.0", new[] { "62802c666c98456e90cfab06e7c30663de7dc0acd646784b94fe23b4b9c12eb7",
-                               "5dfa93385ad115f427eaf3d55d547fc9312963b38135243e1b64cd76fcda8c98" } }
+                               "5dfa93385ad115f427eaf3d55d547fc9312963b38135243e1b64cd76fcda8c98" } },
+            { "2.2.0", new[] { "13966eb611aa4869a5153d01f6ea9b9439898c0ff8f1f1be21adc1686cb7909c",
+                               "2d468e32279db912dbe6b2f2050d0204d1ad857b62a5ed367d07badbc648c33e" } }
         };
         private static readonly string[] Files = { "orca-plugin.json", "main.mjs", "runtime.mjs", "providers.mjs", @"native\ProviderMenu.exe", @"native\ProviderAuth.exe" };
         private readonly OrcaHost host;

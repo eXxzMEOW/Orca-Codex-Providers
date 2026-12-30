@@ -24,6 +24,21 @@ internal static class Safety
             { "source",new Map {{"kind","local-path"},{"reference",Environment.CurrentDirectory},{"contentHash",hash}} }
         };
     }
+    private static void CheckUpgrade(string root, string version, params string[] hashes)
+    {
+        foreach (var hash in hashes) {
+            var prior=Installed(version,hash);
+            Check(Package.Decide(prior)=="install");
+            Directory.CreateDirectory(Path.Combine(root,"plugins",Package.Key,hash));
+            var update=new[] {"--update",Package.Release,version,hash};
+            Package.VerifyUpdate(update,root,prior); Check(true);
+            Refuse(()=>Package.VerifyUpdate(update,root,Installed("2.0.1",hash)));
+            Refuse(()=>Package.VerifyUpdate(update,root,Installed(version,OldHash)));
+            Refuse(()=>Package.Decide(Installed("2.0.1",hash)));
+        }
+        Refuse(()=>Package.Decide(Installed(version,new String('a',64))));
+        Refuse(()=>Package.Decide(Installed(version,OldHash)));
+    }
     private static void Run(string root)
     {
         Check(Package.Decide(null)=="install");
@@ -31,19 +46,10 @@ internal static class Safety
         Check(Package.Decide(Installed(Package.Release,Package.FullIdentity))=="running");
         var old=Installed("2.0.1",OldHash);
         Check(Package.Decide(old)=="install");
-        foreach (var hash in new[] {"62802c666c98456e90cfab06e7c30663de7dc0acd646784b94fe23b4b9c12eb7",
-                                    "5dfa93385ad115f427eaf3d55d547fc9312963b38135243e1b64cd76fcda8c98"}) {
-            var prior=Installed("2.1.0",hash);
-            Check(Package.Decide(prior)=="install");
-            Directory.CreateDirectory(Path.Combine(root,"plugins",Package.Key,hash));
-            var update=new[] {"--update",Package.Release,"2.1.0",hash};
-            Package.VerifyUpdate(update,root,prior); Check(true);
-            Refuse(()=>Package.VerifyUpdate(update,root,Installed("2.0.1",hash)));
-            Refuse(()=>Package.VerifyUpdate(update,root,Installed("2.1.0",OldHash)));
-            Refuse(()=>Package.Decide(Installed("2.0.1",hash)));
-        }
-        Refuse(()=>Package.Decide(Installed("2.1.0",new String('a',64))));
-        Refuse(()=>Package.Decide(Installed("2.1.0",OldHash)));
+        CheckUpgrade(root,"2.1.0","62802c666c98456e90cfab06e7c30663de7dc0acd646784b94fe23b4b9c12eb7",
+                                  "5dfa93385ad115f427eaf3d55d547fc9312963b38135243e1b64cd76fcda8c98");
+        CheckUpgrade(root,"2.2.0","13966eb611aa4869a5153d01f6ea9b9439898c0ff8f1f1be21adc1686cb7909c",
+                                  "2d468e32279db912dbe6b2f2050d0204d1ad857b62a5ed367d07badbc648c33e");
         var changed=Installed(); changed["status"]="disabled";
         Check(Package.Decide(changed)=="enable");
         Refuse(()=>Package.Decide(Installed("2.0.1",Package.Identity)));
