@@ -31,6 +31,7 @@
 | [releases/](releases/) | Сохранённые установщики и контрольные суммы SHA-256 |
 | [archive/](archive/) | Исходная версия 1.0.0 в ZIP и два ранних адаптера авторизации |
 | [tools/Test-Project.ps1](tools/Test-Project.ps1) | Сборка и проверки во временной папке |
+| [tools/Test-PublishedRelease.ps1](tools/Test-PublishedRelease.ps1) | Сверка опубликованного EXE и SHA256SUMS с архивом без установки |
 
 Из корня репозитория в Windows PowerShell выполните
 
