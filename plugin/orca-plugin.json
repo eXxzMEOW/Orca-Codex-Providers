@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "codex-providers",
   "name": "Codex · Провайдеры",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "Выбор провайдера Codex для вкладки, отдельного окна или продолжения с историей. Проверка моделей с настраиваемым интервалом. Для Xingchiapi и AgentRouter можно использовать сохранённые ключи Windows.",
   "engines": { "orca": ">=1.4.300" },
   "execution": "trusted-worker",

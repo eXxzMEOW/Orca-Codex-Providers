@@ -13,10 +13,10 @@ namespace ProvidersSetup
     internal sealed class Package
     {
         internal const string Key = "local.codex-providers";
-        internal const string Release = "2.4.0";
-        internal const string Identity = "21a21122bb7fda832cb1de254ea50d377003ca6932ae017a6569a6e12088fde4";
+        internal const string Release = "2.5.0";
+        internal const string Identity = "24ee9afa40f78cc89bad176263051d32c138d5ff31c932de74b6f80fbb8949ae";
         // The original developer installation has identical runtime files plus its source and tests.
-        internal const string FullIdentity = "d0bb26115c6c2601fd6ac4937b3198091330794c83336bb130a29a42f6362124";
+        internal const string FullIdentity = "42052cbbb9160fc8886bb4772e29fb8034301c313a062ec25439116758c7732e";
         // Version alone is insufficient: an older local build may contain the user's own edits.
         private static readonly Dictionary<string,string[]> Previous = new Dictionary<string,string[]> {
             { "1.0.0", new[] { "318ce52422e0273d78aa6ed3c56e36e4d6ea5e8dae9a6746320726b263994079" } },
@@ -30,7 +30,9 @@ namespace ProvidersSetup
             { "2.2.1", new[] { "bf81de0fa53b4024107d885ae8a1bab8020c0cd0fbfc5ccd30609f9f54d5826f",
                                "d242138f39331387b161d8228966ce02920794dc0756bcd37c004fc89aedc71a" } },
             { "2.3.0", new[] { "33f837741f3c7de090f1bba6d589c9fe35a80e683c30367046832e1e0d50f811",
-                               "21603b1d209cec66df78ab27734a6f9d20fa91b97283f2aa45ad797c99bed942" } }
+                               "21603b1d209cec66df78ab27734a6f9d20fa91b97283f2aa45ad797c99bed942" } },
+            { "2.4.0", new[] { "21a21122bb7fda832cb1de254ea50d377003ca6932ae017a6569a6e12088fde4",
+                               "d0bb26115c6c2601fd6ac4937b3198091330794c83336bb130a29a42f6362124" } }
         };
         private static readonly string[] Files = {
             "orca-plugin.json", "main.mjs", "runtime.mjs", "providers.mjs", "chats.mjs", "threads.mjs",

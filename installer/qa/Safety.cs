@@ -105,6 +105,8 @@ internal static class Safety
                                   "d242138f39331387b161d8228966ce02920794dc0756bcd37c004fc89aedc71a");
         CheckUpgrade(root,"2.3.0","33f837741f3c7de090f1bba6d589c9fe35a80e683c30367046832e1e0d50f811",
                                   "21603b1d209cec66df78ab27734a6f9d20fa91b97283f2aa45ad797c99bed942");
+        CheckUpgrade(root,"2.4.0","21a21122bb7fda832cb1de254ea50d377003ca6932ae017a6569a6e12088fde4",
+                                  "d0bb26115c6c2601fd6ac4937b3198091330794c83336bb130a29a42f6362124");
         var changed=Installed(); changed["status"]="disabled";
         Check(Package.Decide(changed)=="enable");
         Refuse(()=>Package.Decide(Installed("2.0.1",Package.Identity)));
