@@ -7,7 +7,7 @@ import {once} from 'node:events';
 import {join, dirname, basename, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
-import {environment, withCodex, storeKey, probeModels, modelStorage} from '../runtime.mjs';
+import {environment, withCodex, storeKey, probeModels, modelStorage, layoutStorage} from '../runtime.mjs';
 import {listProviders, selectProvider, addProvider, catalogRequest, catalogSource, createModelMonitor} from '../providers.mjs';
 import {createController} from '../main.mjs';
 import {testThreads} from './threads.mjs';
@@ -137,12 +137,24 @@ try {
     check((await run(listProviders)).active===initial.active && (await readFile(config,'utf8'))===after,'model probes never select or modify config');
   } finally { monitor.dispose(); }
   const status=[],commands={},frames=[];
+  const prefFile=join(dir,'menu.json');
+  await writeFile(prefFile,'{broken');
   let input;
   controller=createController({host:{call:async(m,p)=>{if(m==='statusBar.update')status.push(p);}},commands:{register:(id,cb)=>{commands[id]=cb;}}},
-    {run,save,file:config,models:{...modelStorage(disk),probe},launch:cb=>{input=cb;return {send:f=>frames.push(f),close(){}};}});
+    {run,save,file:config,preferences:layoutStorage(prefFile),models:{...modelStorage(disk),probe},launch:cb=>{input=cb;return {send:f=>frames.push(f),close(){}};}});
   await controller.start();
   commands['choose-provider']();await controller.idle();
   check(frames[0].rows.some(p=>p.id===added.id),'new provider after reopening');
+  check(frames[0].layout==='expanded','broken layout defaults to expanded');
+  const history=await readFile(disk,'utf8');
+  await input({op:'layout',layout:'compact',viewId:frames[0].viewId,layoutId:1});
+  check(await readFile(prefFile,'utf8')===JSON.stringify({layout:'compact'}),'only layout is persisted');
+  check(await readFile(disk,'utf8')===history && await readFile(config,'utf8')===after,'layout preserves monitoring and configuration');
+  const reload=spawnSync(process.execPath,['--input-type=module','-e',
+    `import {layoutStorage} from ${JSON.stringify(new URL('../runtime.mjs',import.meta.url).href)};
+     if ((await layoutStorage(process.argv[1]).load()).layout!=='compact') process.exitCode=1;`,prefFile],
+    {env:{...env,ELECTRON_RUN_AS_NODE:'1'},windowsHide:true,timeout:10000});
+  check(reload.status===0,'new process reads compact layout');
   const catalog=frames[0].monitor.rows.find(p=>p.name===added.name);
   check(catalog.count===2 && !catalog.names && !frames[0].monitor.enabled,'summary from persisted catalog');
   input({op:'models-detail',key:catalog.key});

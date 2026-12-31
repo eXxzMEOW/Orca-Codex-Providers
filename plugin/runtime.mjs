@@ -160,9 +160,15 @@ export async function connectOrca() {
   };
 }
 
-const cache = join(local,'Codex-AgentRouter','Monitors',digest(profile.toLowerCase() + '\n' + home.toLowerCase()) + '.json');
+const profileFile = digest(profile.toLowerCase() + '\n' + home.toLowerCase()) + '.json';
+const cache = join(local,'Codex-AgentRouter','Monitors',profileFile);
+export function layoutStorage(path = join(local,'Codex-AgentRouter','Menus',profileFile)) {
+  return jsonStorage(path,1024);
+}
 export function modelStorage(path = cache) {
-  const limit = 16 * 1024 * 1024;
+  return jsonStorage(path,16 * 1024 * 1024);
+}
+function jsonStorage(path,limit) {
   return {
     async load() {
       try {

@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using KeyCode = System.Windows.Input.Key;
 
@@ -14,11 +15,18 @@ internal sealed partial class MenuView
 {
     private bool compact, searchOpen;
     private string group;
-    private Button search, modelGroup, manageGroup;
+    private Button search, modelGroup, manageGroup, settings, compactMode, expandedMode;
+    private StackPanel preferences;
+    private long layoutId;
     private bool InActions { get { return compact && !OnList && InChat && !Confirming; } }
 
     private void InitLayout()
     {
+        settings = Get<Button>("Settings"); preferences = Get<StackPanel>("Preferences");
+        compactMode = Get<Button>("CompactMode"); expandedMode = Get<Button>("ExpandedMode");
+        settings.Click += delegate { ShowSettings(preferences.Visibility != Visibility.Visible); };
+        compactMode.Click += delegate { ChangeLayout(true); };
+        expandedMode.Click += delegate { ChangeLayout(false); };
         search = Get<Button>("ToggleSearch");
         modelGroup = Get<Button>("CompactModels"); manageGroup = Get<Button>("CompactManage");
         search.Click += delegate { ShowSearch(!searchOpen); };
@@ -33,9 +41,67 @@ internal sealed partial class MenuView
         Get<TextBlock>("CompactVersion").Text = "v" + Releases.Current;
     }
 
+    private void ShowSettings(bool open)
+    {
+        Show(preferences,open);
+        AutomationProperties.SetItemStatus(settings,open ? "Развёрнуто" : "Свёрнуто");
+        Remeasure(preferences);
+        if (open) FocusControl(compact ? compactMode : expandedMode);
+    }
+
+    private void ChangeLayout(bool small)
+    {
+        if (!OnList || busy || preferences.Visibility != Visibility.Visible) return;
+        var error = Get<TextBlock>("LayoutError");
+        var choice = small ? compactMode : expandedMode;
+        FocusControl(choice);
+        bool changed = compact != small;
+        if (!changed && error.Visibility != Visibility.Visible) return;
+        Show(error,false);
+        if (changed) {
+            if (target != null) LeaveChat();
+            if (Query.Text.Length > 0) searchOpen = true;
+            ApplyLayout(small);
+            LayoutPage(true); ChatPage("list"); RenderRows();
+            Remeasure(preferences);
+            preferences.UpdateLayout();
+            preferences.BringIntoView();
+            if (SystemParameters.ClientAreaAnimation) {
+                var offset = (TranslateTransform)Get<Border>("LayoutIndicator").RenderTransform;
+                offset.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(
+                    (small ? 1 : -1) * choice.ActualWidth,0,TimeSpan.FromMilliseconds(150)) {
+                    EasingFunction = new QuadraticEase {EasingMode=EasingMode.EaseOut}, FillBehavior=FillBehavior.Stop });
+            }
+        }
+        layoutId++;
+        send(new {op="layout",viewId,layoutId,layout=small ? "compact" : "expanded"});
+    }
+
+    private bool SettingsKey(KeyCode key)
+    {
+        if (preferences.Visibility != Visibility.Visible) return false;
+        if (key == KeyCode.Escape) { ShowSettings(false); FocusControl(settings); return true; }
+        var focus = FocusManager.GetFocusedElement(Window);
+        if (focus != compactMode && focus != expandedMode) return false;
+        if (key == KeyCode.Left || key == KeyCode.Home) ChangeLayout(true);
+        else if (key == KeyCode.Right || key == KeyCode.End) ChangeLayout(false);
+        else return false;
+        return true;
+    }
+
     private void ApplyLayout(bool small)
     {
         compact = small;
+        var indicator = Get<Border>("LayoutIndicator");
+        ((TranslateTransform)indicator.RenderTransform).BeginAnimation(TranslateTransform.XProperty,null);
+        Grid.SetColumn(indicator,small ? 0 : 1);
+        foreach (var mode in new[] {compactMode,expandedMode}) {
+            bool chosen = (mode == compactMode) == small;
+            mode.Foreground = Ink(chosen ? "Ink" : "Muted");
+            mode.FontWeight = chosen ? FontWeights.SemiBold : FontWeights.Normal;
+            AutomationProperties.SetItemStatus(mode,chosen ? "Выбран" : "");
+        }
+        AutomationProperties.SetItemStatus(search,searchOpen ? "Поиск открыт" : "Поиск скрыт");
         Window.Width = small ? 288 : 384;
         Get<TextBlock>("ListTitle").FontSize = small ? 12.5 : 13;
         Show(Get<DockPanel>("DefaultSummary"), !small);
@@ -73,11 +139,13 @@ internal sealed partial class MenuView
         var header = Get<Grid>("Header");
         header.Height = slim ? 30 : 31;
         header.Margin = new Thickness(6,6,6,slim ? 2 : list ? 6 : 5);
-        foreach (var button in new[] {Refresh,Dismiss}) {
+        foreach (var button in new[] {Refresh,settings,Dismiss}) {
             button.Width = button.Height = slim ? 28 : 29;
             button.Margin = new Thickness(slim ? 1 : 3,0,0,0);
         }
         Show(search,slim);
+        Show(settings,list);
+        if (!list) ShowSettings(false);
         Show(Get<StackPanel>("Footer"), list && !compact);
         Show(Get<StackPanel>("CompactFooter"), slim);
     }

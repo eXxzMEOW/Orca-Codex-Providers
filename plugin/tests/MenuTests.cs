@@ -460,6 +460,7 @@ internal static partial class MenuTests
         ModelTests();
         CompactTests();
         ExpandedTests();
+        LayoutTests();
         ChatTests();
         menu.Window.Close();
     }

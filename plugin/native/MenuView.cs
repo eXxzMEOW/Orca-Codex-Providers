@@ -14,6 +14,7 @@ public sealed class Frame
 {
     public string op { get; set; }
     public string layout { get; set; }
+    public long layoutId { get; set; }
     public string code { get; set; }
     public string message { get; set; }
     public bool editable { get; set; }
@@ -113,7 +114,7 @@ internal sealed partial class MenuView
     {
         busy = on;
         Query.IsReadOnly = on;
-        Clear.IsEnabled = search.IsEnabled = !on;
+        Clear.IsEnabled = search.IsEnabled = settings.IsEnabled = preferences.IsEnabled = !on;
         Get<StackPanel>("CompactFooter").IsEnabled = !on;
         Get<StackPanel>("Quick").IsEnabled = !on;
         Refresh.IsEnabled = Rows.IsEnabled = Editor.IsEnabled = Save.IsEnabled = Add.IsEnabled = Back.IsEnabled = !on;
@@ -125,6 +126,7 @@ internal sealed partial class MenuView
     {
         StopUpdates();
         ResetModels();
+        ShowSettings(false); Show(Get<TextBlock>("LayoutError"),false);
         searchOpen = false; ToggleGroup(null);
         AutomationProperties.SetItemStatus(search,"Поиск скрыт");
         ClearChat();
@@ -199,6 +201,10 @@ internal sealed partial class MenuView
 
     internal void Receive(Frame frame)
     {
+        if (frame.op == "layout-error") {
+            if (frame.viewId == viewId && frame.layoutId == layoutId) Show(Get<TextBlock>("LayoutError"),true);
+            return;
+        }
         if (frame.op == "open") {
             Reset();
             viewId = frame.viewId; actionId = 0;
@@ -270,6 +276,7 @@ internal sealed partial class MenuView
 
     private void OnKey(object sender, KeyEventArgs e)
     {
+        if (OnList && !busy && SettingsKey(e.Key)) { e.Handled = true; return; }
         if (compact && OnList && !busy && CompactKey(e.Key)) { e.Handled = true; return; }
         if (e.Key == KeyCode.Escape) {
             if (busy) close();

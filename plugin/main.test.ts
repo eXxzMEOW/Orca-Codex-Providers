@@ -156,7 +156,7 @@ test('Cleans up a refused key write, keeps ambiguous writes and never silently s
   assert.equal(result.state.rows.length,5);
 });
 
-function harness() {
+function harness(preferences?:any) {
   const fakeServer=fake();
   const commands:Record<string,Function>={};
   const frames:any[]=[], statuses:any[]=[];
@@ -165,10 +165,43 @@ function harness() {
   const worker=createController({commands:{register:(id:string,fn:Function)=>{commands[id]=fn;}},
     host:{call:async(method:string,p:any)=>{assert.equal(method,'statusBar.update');statuses.push(p);}}}, {
       run:async(task:Function)=>{if(offline)throw Error('details-hidden');return task(fakeServer.call);},
-      file:null, launch:(input:any)=>{launches++;event=input;return {send:(p:any)=>frames.push(p),close:()=>{closed++;}};}
+      preferences, file:null, launch:(input:any)=>{launches++;event=input;return {send:(p:any)=>frames.push(p),close:()=>{closed++;}};}
     });
   return {worker,commands,frames,statuses,fakeServer,event:(data:unknown)=>event(data),launches:()=>launches,closed:()=>closed,offline:(v:boolean)=>{offline=v;}};
 }
+
+test('Layout persists independently of providers and rejects invalid or stale changes',async () => {
+  const saves:any[]=[];
+  const preferences={load:async()=>saves.at(-1),save:async(data:any)=>{saves.push(data);}};
+  const h=harness(preferences);
+  await h.worker.start(); h.commands['choose-provider'](); await h.worker.idle();
+  assert.equal(h.frames[0].layout,'expanded');
+  const change={op:'layout',viewId:1,layoutId:1,layout:'compact'};
+  h.event({...change,viewId:0}); h.event({...change,layout:'other'}); h.event(change);
+  h.event({...change,layout:'expanded'}); h.event({...change,layout:'expanded',layoutId:2}); h.event({...change,layoutId:3});
+  h.event({op:'dismissed',viewId:1}); h.commands['choose-provider']();
+  assert.equal(h.frames.at(-1).layout,'compact');
+  await h.worker.idle(); h.worker.dispose();
+  assert.deepEqual(saves,[{layout:'compact'},{layout:'expanded'},{layout:'compact'}]);
+  assert.equal(h.fakeServer.writes.length,0);
+  const next=harness(preferences);
+  await next.worker.start(); next.commands['choose-provider'](); await next.worker.idle();
+  assert.equal(next.frames[0].layout,'compact'); next.worker.dispose();
+});
+
+test('Unreadable or old settings fall back; only the current failed save reports an error',async () => {
+  for (const load of [async()=>({layout:3}),async()=>({minutes:23}),async()=>{throw Error('private');}]) {
+    const h=harness({load,save:async()=>{throw Error('private');}});
+    await h.worker.start(); h.commands['choose-provider'](); await h.worker.idle();
+    assert.equal(h.frames[0].layout,'expanded');
+    h.event({op:'layout',viewId:1,layoutId:1,layout:'compact'});
+    h.event({op:'layout',viewId:1,layoutId:2,layout:'expanded'}); await h.worker.idle();
+    assert.deepEqual(h.frames.filter(f=>f.op==='layout-error'),[{op:'layout-error',viewId:1,layoutId:2}]);
+    h.event({op:'layout',viewId:1,layoutId:3,layout:'compact'}); h.commands['add-provider'](); await h.worker.idle();
+    assert.equal(h.frames.filter(f=>f.op==='layout-error').length,1);
+    assert.equal(h.fakeServer.writes.length,0); h.worker.dispose();
+  }
+});
 
 test('One button, one menu, refresh discovers external changes and actions are serialized',async () => {
   const h=harness();

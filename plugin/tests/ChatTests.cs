@@ -174,6 +174,45 @@ internal static partial class MenuTests
         Check(FocusManager.GetFocusedElement(menu.Window)==rows.Children[0], "Back returns to chosen row");
     }
 
+    private static void LayoutTests()
+    {
+        var rows = Control<StackPanel>("Rows");
+        var query = Control<TextBox>("Query");
+        var card = Control<Border>("Card");
+        var indicator = Control<Border>("LayoutIndicator");
+        var error = Control<TextBlock>("LayoutError");
+        var state = new MonitorState {minutes=23,enabled=false,rows=new CatalogRow[0],unread=2};
+        foreach (bool dark in new[] {true,false}) {
+            string theme = dark ? "dark" : "light";
+            menu.Theme(dark);
+            menu.Receive(new Frame {op="open",layout="old",editable=true,rows=sample,viewId=51,monitor=state});
+            ((Button)rows.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            query.Text="example";
+            Click("Settings"); Capture("expanded-settings-"+theme);
+            Check(Grid.GetColumn(indicator)==1 && card.ActualWidth==364 && FocusManager.GetFocusedElement(menu.Window)==Control<Button>("ExpandedMode"),"Settings start on expanded");
+            Click("CompactMode");
+            Check(last.Contains("compact") && !menu.InChat && query.Text=="example" && Control<Grid>("SearchBox").Visibility==Visibility.Visible,"Click changes immediately without hiding the filter");
+            var save = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Frame>(last);
+            Check(save.op=="layout" && save.viewId==51 && save.layoutId>0,"Save scoped to current view");
+            menu.Receive(new Frame {op="layout-error",viewId=51,layoutId=save.layoutId});
+            Check(error.Visibility==Visibility.Visible,"Failed save is visible");
+            Click("CompactMode");
+            menu.Receive(new Frame {op="layout-error",viewId=51,layoutId=save.layoutId});
+            Check(error.Visibility==Visibility.Collapsed,"Retry ignores the previous error");
+            menu.Receive(new Frame {op="list",editable=true,rows=sample});
+            Capture("compact-settings-"+theme);
+            Check(card.ActualWidth==268 && Grid.GetColumn(indicator)==0 && FocusManager.GetFocusedElement(menu.Window)==Control<Button>("CompactMode"),"Compact settings and focus");
+            Press(Key.Right);
+            Check(menu.InChat && Control<TextBlock>("ChatName").Text=="Boreal" && Control<TextBlock>("DefaultName").Text=="Atlas" && query.Text=="example", "Preserve separate target, filter and default");
+            Check(Control<TextBox>("Minutes").Text=="23" && Control<CheckBox>("AutoPoll").IsChecked==false,"Preserve monitor settings");
+            Press(Key.Left); Press(Key.Escape);
+            Check(Control<StackPanel>("Preferences").Visibility==Visibility.Collapsed && FocusManager.GetFocusedElement(menu.Window)==Control<Button>("Settings"),"Escape returns to settings button");
+            menu.Receive(new Frame {op="open",layout="compact",rows=sample,editable=true,viewId=52});
+            Click("Settings"); Click("ExpandedMode");
+            Check(menu.Window.Width==384 && last.Contains("expanded"),"Change mode from a freshly opened compact list");
+        }
+    }
+
     private static void ChatTests()
     {
         var info = new ChatInfo {project="Пробный проект", source="Xingchiapi · api.xingchiapi.com", conversation="1234abcd",

@@ -3,7 +3,7 @@ import { watchFile, unwatchFile } from 'node:fs';
 import { dirname } from 'node:path';
 import { createInterface } from 'node:readline';
 import { addProvider, createModelMonitor, listProviders, menuState, selectProvider, statusItem } from './providers.mjs';
-import { config, connectOrca, environment, menuExe, modelStorage, probeModels, storeKey, withCodex } from './runtime.mjs';
+import { config, connectOrca, environment, layoutStorage, menuExe, modelStorage, probeModels, storeKey, withCodex } from './runtime.mjs';
 import { chatMenu } from './chats.mjs';
 
 const problems = new Map([
@@ -67,7 +67,8 @@ function startMenu(onInput, onExit) {
   };
 }
 
-export function createController(orca, { run = withCodex, save = storeKey, launch = startMenu, file = config, models, connect } = {}) {
+export function createController(orca, { run = withCodex, save = storeKey, launch = startMenu, file = config, models, connect, preferences } = {}) {
+  let layout = 'expanded', layoutId = 0;
   let state, menu, debounce, watch, ignoreStatusUntil = 0, visible = false, alive = true;
   let queue = Promise.resolve(), viewId = 0, detail, chats, opening = false;
   let listFailed = false, menuFailed = false;
@@ -154,6 +155,19 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
             return;
           }
           if (!visible) return;
+          if (input.op === 'layout') {
+            if (!preferences || input.viewId !== viewId || !Number.isSafeInteger(input.layoutId) || input.layoutId <= layoutId ||
+                !['compact','expanded'].includes(input.layout)) return;
+            layout = input.layout;
+            layoutId = input.layoutId;
+            return enqueue(async () => {
+              try { await preferences.save({layout:input.layout}); }
+              catch {
+                if (input.viewId !== viewId || layoutId !== input.layoutId) return;
+                if (alive && visible && menu === instance) instance.send({op:'layout-error',viewId,layoutId});
+              }
+            });
+          }
           if (input.op.startsWith('chat-')) return chats?.receive(input);
           if (input.op === 'models-detail' && monitor) {
             detail = input.key;
@@ -189,13 +203,14 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
       visible = true;
       detail = undefined;
       viewId++;
+      layoutId = 0;
       const shown = viewId, recipient = menu;
       const active = () => alive && visible && menu === recipient && viewId === shown;
       const present = () => {
         if (!active()) return;
         opening = false;
         menuFailed = false;
-        menu.send({op:'open',viewId,form,monitor:menuMonitor(),...(state ? menuState(state) : {})});
+        menu.send({op:'open',viewId,form,layout,monitor:menuMonitor(),...(state ? menuState(state) : {})});
       };
       if (connect) {
         // Capture the focused window before WPF is allowed to take focus.
@@ -209,6 +224,11 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
     } catch { return describe(Error('menu')); }
   }
   async function start() {
+    if (preferences) {
+      try { if ((await preferences.load())?.layout === 'compact') layout = 'compact'; }
+      catch { /* Missing or corrupt UI preferences must not block provider access. */ }
+      if (!alive) return;
+    }
     orca.commands.register('choose-provider', () => open());
     orca.commands.register('add-provider', () => open(true));
     orca.commands.register('refresh-providers', () => request('refresh'));
@@ -237,7 +257,7 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
 let controller;
 export default async function activate(orca) {
   controller?.dispose();
-  controller = createController(orca, {connect:connectOrca, models:{...modelStorage(),probe:probeModels}});
+  controller = createController(orca, {connect:connectOrca, preferences:layoutStorage(), models:{...modelStorage(),probe:probeModels}});
   await controller.start();
 }
 export function deactivate() { controller?.dispose(); }
