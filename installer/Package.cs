@@ -13,10 +13,10 @@ namespace ProvidersSetup
     internal sealed class Package
     {
         internal const string Key = "local.codex-providers";
-        internal const string Release = "2.3.0";
-        internal const string Identity = "33f837741f3c7de090f1bba6d589c9fe35a80e683c30367046832e1e0d50f811";
+        internal const string Release = "2.4.0";
+        internal const string Identity = "f5995faee2554a7236bce4b29048038845332b085f21a752180132956263dcf7";
         // The original developer installation has identical runtime files plus its source and tests.
-        internal const string FullIdentity = "21603b1d209cec66df78ab27734a6f9d20fa91b97283f2aa45ad797c99bed942";
+        internal const string FullIdentity = "59bc53f5dd3a6ade052d487ca9b69198a540f1b7b368368f8acf7c3b31d721c0";
         // Version alone is insufficient: an older local build may contain the user's own edits.
         private static readonly Dictionary<string,string[]> Previous = new Dictionary<string,string[]> {
             { "1.0.0", new[] { "318ce52422e0273d78aa6ed3c56e36e4d6ea5e8dae9a6746320726b263994079" } },
@@ -28,9 +28,14 @@ namespace ProvidersSetup
             { "2.2.0", new[] { "13966eb611aa4869a5153d01f6ea9b9439898c0ff8f1f1be21adc1686cb7909c",
                                "2d468e32279db912dbe6b2f2050d0204d1ad857b62a5ed367d07badbc648c33e" } },
             { "2.2.1", new[] { "bf81de0fa53b4024107d885ae8a1bab8020c0cd0fbfc5ccd30609f9f54d5826f",
-                               "d242138f39331387b161d8228966ce02920794dc0756bcd37c004fc89aedc71a" } }
+                               "d242138f39331387b161d8228966ce02920794dc0756bcd37c004fc89aedc71a" } },
+            { "2.3.0", new[] { "33f837741f3c7de090f1bba6d589c9fe35a80e683c30367046832e1e0d50f811",
+                               "21603b1d209cec66df78ab27734a6f9d20fa91b97283f2aa45ad797c99bed942" } }
         };
-        private static readonly string[] Files = { "orca-plugin.json", "main.mjs", "runtime.mjs", "providers.mjs", @"native\ProviderMenu.exe", @"native\ProviderAuth.exe" };
+        private static readonly string[] Files = {
+            "orca-plugin.json", "main.mjs", "runtime.mjs", "providers.mjs", "chats.mjs", "threads.mjs",
+            @"native\ProviderMenu.exe", @"native\ProviderAuth.exe"
+        };
         private readonly OrcaHost host;
         private readonly Action<string> progress;
         private string runtime;
@@ -49,8 +54,10 @@ namespace ProvidersSetup
         private static bool Matches(string folder)
         {
             string native = Path.Combine(folder, "native");
+            int rootFiles = Files.Count(file => String.IsNullOrEmpty(Path.GetDirectoryName(file)));
             if (!IsNormalDirectory(folder) || !IsNormalDirectory(native) ||
-                Directory.GetFileSystemEntries(folder).Length != 5 || Directory.GetFileSystemEntries(native).Length != 2) return false;
+                Directory.GetFileSystemEntries(folder).Length != rootFiles + 1 ||
+                Directory.GetFileSystemEntries(native).Length != Files.Length - rootFiles) return false;
             foreach (var file in Files)
             {
                 var info = new FileInfo(Path.Combine(folder,file));

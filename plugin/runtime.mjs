@@ -69,7 +69,7 @@ export async function withCodex(task, dir = home) {
     send({id:++id,method,params});
   });
   try {
-    await call('initialize', {clientInfo:{name:'orca_codex_providers',version:'2.3.0'},capabilities:{experimentalApi:true}});
+    await call('initialize', {clientInfo:{name:'orca_codex_providers',version:'2.4.0'},capabilities:{experimentalApi:true}});
     send({method:'initialized',params:{}});
     return await task(call);
   } finally {

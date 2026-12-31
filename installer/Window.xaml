@@ -55,7 +55,7 @@
         </StackPanel>
       </StackPanel>
       <TextBlock x:Name="Description" Margin="0,20,0,19" TextWrapping="Wrap" FontSize="15" LineHeight="22"
-                 Text="Выбирайте провайдера Codex и следите за изменениями моделей. По умолчанию плагин проверяет каталоги каждые 10 минут. Проверку можно приостановить."/>
+                 Text="Выбирайте провайдера для каждой вкладки или окна Codex. Перед передачей истории плагин спросит подтверждение. Проверку моделей каждые 10 минут можно приостановить."/>
       <Border x:Name="Checks" BorderThickness="1" BorderBrush="#DCE4EB" CornerRadius="10" Padding="15,14">
         <StackPanel>
           <Grid>

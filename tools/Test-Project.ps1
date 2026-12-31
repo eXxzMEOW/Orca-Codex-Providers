@@ -1,8 +1,12 @@
 # Windows PowerShell 5.1. Test in a scratch copy because build.cmd replaces both EXEs.
 [CmdletBinding()]
-param([switch]$Release)
+param([switch]$Release, [string]$InstallerPath)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+if ($InstallerPath) {
+    if (!$Release) { throw '-InstallerPath requires -Release' }
+    $InstallerPath = (Resolve-Path -LiteralPath $InstallerPath).ProviderPath
+}
 $root = Split-Path -Parent $PSScriptRoot
 $source = Join-Path $root 'plugin'
 $cli = $env:ORCA_CLI_COMMAND
@@ -46,6 +50,12 @@ function Assert-InstallerResources([string]$Exe, [IO.FileInfo[]]$Files, [string]
     $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($Exe))
     $names = $assembly.GetManifestResourceNames()
     if ($names.Count -ne $Files.Count + 1 -or $names -cnotcontains 'Window.xaml') { throw 'Unexpected resources' }
+    $layout = $assembly.GetManifestResourceStream('Window.xaml')
+    try {
+        if ((Get-FileHash -InputStream $layout).Hash -ne (Get-FileHash -LiteralPath (Join-Path $root 'installer\Window.xaml')).Hash) {
+            throw 'Different installer window resource'
+        }
+    } finally { $layout.Dispose() }
     foreach ($file in $Files) {
         $stream = $assembly.GetManifestResourceStream('payload.' + $file.Name)
         if (!$stream) { throw "Missing installer resource $($file.Name)" }
@@ -68,7 +78,10 @@ function Test-InstallerPackage([string]$Folder) {
     Assert-PluginIdentity $source $fullHash $version
     Assert-PluginIdentity $package $packageHash $version
     $files = @(Get-ChildItem -LiteralPath $package -Recurse -File -Force)
-    if ($files.Count -ne 6) { throw 'Expected exactly six package files' }
+    $expectedFiles = @('orca-plugin.json','main.mjs','runtime.mjs','providers.mjs','chats.mjs','threads.mjs',
+        'native\ProviderAuth.exe','native\ProviderMenu.exe')
+    $relativeFiles = @($files | ForEach-Object { $_.FullName.Substring($package.Length + 1) })
+    if (Compare-Object $expectedFiles $relativeFiles -CaseSensitive) { throw 'Unexpected plugin package contents' }
     foreach ($file in $files) {
         $relative = $file.FullName.Substring($package.Length + 1)
         if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath (Join-Path $source $relative)).Hash) {
@@ -82,13 +95,18 @@ function Test-InstallerPackage([string]$Folder) {
         $expected = (Get-Content -LiteralPath (Join-Path $releaseDir 'SHA256SUMS') -Raw).Trim()
         if ($expected -ne ((Get-FileHash -LiteralPath $published).Hash + '  ' + $fileName)) { throw 'Archived EXE checksum mismatch' }
         Assert-InstallerResources $published $files $version
-        Write-Host 'Archived EXE checksum and all six embedded plugin files verified.'
+        Write-Host 'Archived EXE checksum and embedded plugin files verified.'
+    }
+    if ($InstallerPath) {
+        Assert-InstallerResources $InstallerPath $files $version
+        Write-Host "Verified installer $version, $($files.Count) plugin files and Window.xaml, SHA-256 $((Get-FileHash -LiteralPath $InstallerPath).Hash)"
     }
     & (Join-Path $Folder 'Build.ps1') | Out-Null
     Assert-InstallerResources (Join-Path $Folder "bin\$fileName") $files $version
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     $safety = Join-Path $Folder 'bin\Safety.exe'
-    & $compiler /nologo /codepage:65001 /warnaserror+ /target:exe /r:System.Web.Extensions.dll "/out:$safety" `
+    $resources = foreach ($file in $files) { '/resource:' + $file.FullName + ',payload.' + $file.Name }
+    & $compiler /nologo /codepage:65001 /warnaserror+ /target:exe /r:System.Web.Extensions.dll "/out:$safety" @resources `
         (Join-Path $Folder 'OrcaHost.cs') (Join-Path $Folder 'Package.cs') (Join-Path $Folder 'qa\Safety.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Installer decision tests failed to compile' }
     & $safety (Join-Path $Folder 'bin\fixture')
@@ -108,12 +126,16 @@ try {
     Invoke-PluginCheck validate $plugin
     Invoke-PluginCheck check $plugin
     Invoke-PluginCheck test $plugin
-    Invoke-IntegrationTest $plugin
     if ($Release) {
         $installer = Join-Path $scratch 'installer'
         Copy-Item -LiteralPath (Join-Path $root 'installer') -Destination $installer -Recurse -Force
         Test-InstallerPackage $installer
-    }
+        # Run the integration suite with only the modules and binaries delivered in the EXE.
+        $compact = Join-Path $scratch 'compact'
+        Copy-Item -LiteralPath (Join-Path $installer 'package') -Destination $compact -Recurse -Force
+        Copy-Item -LiteralPath (Join-Path $plugin 'tests') -Destination (Join-Path $compact 'tests') -Recurse -Force
+        Invoke-IntegrationTest $compact
+    } else { Invoke-IntegrationTest $plugin }
 } finally {
     $item = Get-Item -LiteralPath $scratch -Force
     if ($item.FullName -ne (Join-Path $tempRoot $name) -or $item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {

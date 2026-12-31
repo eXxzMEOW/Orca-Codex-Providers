@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using ProvidersSetup;
 using Map = System.Collections.Generic.Dictionary<string,object>;
 
-// Offline decision tests. No Orca process, install or real approval is used.
+// Offline decisions and real resource extraction. No Orca process, install or approval is used.
 internal static class Safety
 {
     private const string OldHash = "6598a8b9b91507db08b4298966ff7b96e54afa9e8a90f26773f6fda4846519e2";
@@ -39,8 +40,58 @@ internal static class Safety
         Refuse(()=>Package.Decide(Installed(version,new String('a',64))));
         Refuse(()=>Package.Decide(Installed(version,OldHash)));
     }
+    private static void CheckCodexLocation(string root)
+    {
+        var savedProfile=Environment.GetEnvironmentVariable("USERPROFILE");
+        var savedLocal=Environment.GetEnvironmentVariable("LOCALAPPDATA");
+        var profile=Path.Combine(root,"isolated user");
+        var local=Path.Combine(root,"separate local data");
+        try {
+            Environment.SetEnvironmentVariable("USERPROFILE",profile);
+            Environment.SetEnvironmentVariable("LOCALAPPDATA",local);
+            Check(!OrcaHost.HasCodex());
+            foreach (var dir in new[] { Path.Combine(profile,".local","bin"), Path.Combine(local,"Microsoft","WinGet","Links") }) {
+                var exe=Path.Combine(dir,"codex.exe");
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(exe,"test marker, never executed");
+                Check(OrcaHost.HasCodex());
+                File.Delete(exe);
+                Check(!OrcaHost.HasCodex());
+            }
+        } finally {
+            Environment.SetEnvironmentVariable("USERPROFILE",savedProfile);
+            Environment.SetEnvironmentVariable("LOCALAPPDATA",savedLocal);
+        }
+    }
+    private static void CheckPackage(string root)
+    {
+        var inspection=new Map { {"valid",true}, {"contentHash",Package.Identity}, {"fileCount",8},
+            {"plugin",new Map { {"pluginKey",Package.Key}, {"version",Package.Release}, {"grants",Installed()} }} };
+        var reply=new Map { {"ok",true}, {"result",inspection} };
+        Package.Inspect(reply); Check(true);
+        inspection["fileCount"]=6; Refuse(()=>Package.Inspect(reply));
+        inspection["fileCount"]=9; Refuse(()=>Package.Inspect(reply));
+
+        // Exercise the real extractor with the same embedded payload as Setup.
+        var folder=Package.Extract(root);
+        Check(Directory.GetFiles(folder,"*",SearchOption.AllDirectories).Length==8);
+        Check(File.Exists(Path.Combine(folder,"chats.mjs")) && File.Exists(Path.Combine(folder,"threads.mjs")));
+        Check(Package.Extract(root)==folder);
+        var extra=Path.Combine(folder,"custom.txt");
+        File.WriteAllText(extra,"keep");
+        Check(Package.Extract(root)!=folder && File.ReadAllText(extra)=="keep");
+        File.Delete(extra);
+        var module=Path.Combine(folder,"threads.mjs");
+        var original=File.ReadAllBytes(module);
+        File.WriteAllText(module,"edited");
+        var clean=Package.Extract(root);
+        Check(clean!=folder && File.ReadAllText(module)=="edited");
+        Check(original.SequenceEqual(File.ReadAllBytes(Path.Combine(clean,"threads.mjs"))));
+    }
     private static void Run(string root)
     {
+        CheckCodexLocation(root);
+        CheckPackage(root);
         Check(Package.Decide(null)=="install");
         Check(Package.Decide(Installed())=="running");
         Check(Package.Decide(Installed(Package.Release,Package.FullIdentity))=="running");
@@ -52,6 +103,8 @@ internal static class Safety
                                   "2d468e32279db912dbe6b2f2050d0204d1ad857b62a5ed367d07badbc648c33e");
         CheckUpgrade(root,"2.2.1","bf81de0fa53b4024107d885ae8a1bab8020c0cd0fbfc5ccd30609f9f54d5826f",
                                   "d242138f39331387b161d8228966ce02920794dc0756bcd37c004fc89aedc71a");
+        CheckUpgrade(root,"2.3.0","33f837741f3c7de090f1bba6d589c9fe35a80e683c30367046832e1e0d50f811",
+                                  "21603b1d209cec66df78ab27734a6f9d20fa91b97283f2aa45ad797c99bed942");
         var changed=Installed(); changed["status"]="disabled";
         Check(Package.Decide(changed)=="enable");
         Refuse(()=>Package.Decide(Installed("2.0.1",Package.Identity)));

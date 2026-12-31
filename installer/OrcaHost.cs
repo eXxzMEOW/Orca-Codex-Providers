@@ -112,8 +112,11 @@ namespace ProvidersSetup
         internal static bool HasCodex()
         {
             // Match the executable locations supported by the embedded runtime.mjs.
-            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            // Windows known folders can point outside the profile inherited by the worker.
+            var profile = Environment.GetEnvironmentVariable("USERPROFILE");
+            if (String.IsNullOrWhiteSpace(profile)) profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+            if (String.IsNullOrWhiteSpace(local)) local = Path.Combine(profile, "AppData", "Local");
             var winget = Path.Combine(local, "Microsoft", "WinGet");
             var dir = Path.Combine(winget, "Packages", "OpenAI.Codex_Microsoft.Winget.Source_8wekyb3d8bbwe");
             return File.Exists(Path.Combine(dir, "codex-x86_64-pc-windows-msvc.exe")) ||

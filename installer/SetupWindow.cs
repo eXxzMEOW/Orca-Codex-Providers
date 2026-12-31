@@ -15,8 +15,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Установка Codex Providers для Orca")]
 [assembly: AssemblyDescription("Выбор провайдеров Codex в Orca для Windows")]
 [assembly: AssemblyProduct("Codex Providers for Orca")]
-[assembly: AssemblyVersion("2.3.0.0")]
-[assembly: AssemblyFileVersion("2.3.0.0")]
+[assembly: AssemblyVersion("2.4.0.0")]
+[assembly: AssemblyFileVersion("2.4.0.0")]
 
 namespace ProvidersSetup
 {
@@ -157,7 +157,7 @@ namespace ProvidersSetup
             {
                 var heading = await Task.Run(() => engine.Install(update));
                 Result(true,heading,update.Length > 0 ? "В текущем профиле Orca работает версия " + Package.Release + ". Настройки провайдеров сохранены. В разделе «Модели» можно настроить или приостановить проверку каталогов." : codex ?
-                    "Откройте меню провайдера в левом нижнем углу Orca. Выбор действует для новых чатов. В разделе «Модели» можно изменить интервал проверки или поставить её на паузу." :
+                    "В левом нижнем углу Orca откройте список провайдеров. Выберите подключение для нового чата или продолжения с историей. Общий выбор меняется отдельно." :
                     "Orca запустила плагин. Установите Codex CLI через WinGet, затем откройте меню «Codex ▾» в левом нижнем углу Orca и нажмите F5.");
             }
             catch (Exception ex)

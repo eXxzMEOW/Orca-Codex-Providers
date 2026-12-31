@@ -12,7 +12,7 @@ $constants = Join-Path $setup 'Package.cs'
 $cli = $env:ORCA_CLI_COMMAND
 if (!$cli) { $cli = (Get-Command orca.exe -CommandType Application).Source }
 if (Test-Path -LiteralPath (Join-Path $root "releases\$Version")) { throw 'Already archived. Increase the version.' }
-$files = @('orca-plugin.json','main.mjs','providers.mjs','runtime.mjs','native\ProviderMenu.exe','native\ProviderAuth.exe')
+$files = @('orca-plugin.json','main.mjs','providers.mjs','chats.mjs','threads.mjs','runtime.mjs','native\ProviderMenu.exe','native\ProviderAuth.exe')
 $utf8 = New-Object Text.UTF8Encoding($false)
 $utf8Bom = New-Object Text.UTF8Encoding($true)
 $buildText = [IO.File]::ReadAllText($build)
@@ -58,7 +58,17 @@ try {
         if ([regex]::Matches($packageText,$pattern).Count -ne 1) { throw "Unexpected $key" }
         $packageText = [regex]::Replace($packageText,$pattern,('${1}' + $hash + '"'))
     }
-    if (@(Get-ChildItem -LiteralPath $package -Recurse -File -Force).Count -ne $files.Count) { throw 'Unexpected package layout' }
+    # A previous release may lack newly added modules. Never overwrite an unexpected entry.
+    foreach ($dir in $package,(Join-Path $package 'native')) {
+        $item = Get-Item -LiteralPath $dir -Force
+        if (!$item.PSIsContainer -or $item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe package directory' }
+    }
+    foreach ($item in Get-ChildItem -LiteralPath $package -Recurse -Force) {
+        $relative = $item.FullName.Substring($package.Length + 1)
+        if ($item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
+            ($item.PSIsContainer -and $relative -cne 'native') -or
+            (!$item.PSIsContainer -and $files -cnotcontains $relative)) { throw "Unexpected package entry $relative" }
+    }
     foreach ($file in $files) {
         if ($file.EndsWith('.exe')) { Copy-Item -LiteralPath (Join-Path $copy $file) -Destination (Join-Path $source $file) -Force }
         Copy-Item -LiteralPath (Join-Path $payload $file) -Destination (Join-Path $package $file) -Force

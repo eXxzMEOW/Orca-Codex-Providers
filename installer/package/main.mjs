@@ -3,7 +3,8 @@ import { watchFile, unwatchFile } from 'node:fs';
 import { dirname } from 'node:path';
 import { createInterface } from 'node:readline';
 import { addProvider, createModelMonitor, listProviders, menuState, selectProvider, statusItem } from './providers.mjs';
-import { config, environment, menuExe, modelStorage, probeModels, storeKey, withCodex } from './runtime.mjs';
+import { config, connectOrca, environment, menuExe, modelStorage, probeModels, storeKey, withCodex } from './runtime.mjs';
+import { chatMenu } from './chats.mjs';
 
 const problems = new Map([
   ['name', 'Укажите название до 64 символов без адреса или ключа.'],
@@ -21,6 +22,22 @@ const problems = new Map([
 ]);
 const describe = error => problems.get(error?.message) || 'Не удалось получить список Codex. Повторите обновление.';
 const inputErrors = new Set(['name','duplicate','url','path','protection']);
+
+function deferMenu(launch, onInput, onExit) {
+  // Even starting a GUI process can affect foreground ownership on Windows.
+  // Wait for the bound open frame, even if a model update arrives first.
+  let popup;
+  return {
+    send(frame) {
+      if (!popup && frame.op === 'open') {
+        try { popup = launch(onInput,onExit); }
+        catch { onExit(true); return; }
+      }
+      popup?.send(frame);
+    },
+    close() { popup?.close(); }
+  };
+}
 
 function startMenu(onInput, onExit) {
   const child = spawn(menuExe, [], { cwd:dirname(menuExe), env:environment(), shell:false,
@@ -50,9 +67,11 @@ function startMenu(onInput, onExit) {
   };
 }
 
-export function createController(orca, { run = withCodex, save = storeKey, launch = startMenu, file = config, models } = {}) {
+export function createController(orca, { run = withCodex, save = storeKey, launch = startMenu, file = config, models, connect } = {}) {
   let state, menu, debounce, watch, ignoreStatusUntil = 0, visible = false, alive = true;
-  let queue = Promise.resolve(), viewId = 0, listFailed = false, detail;
+  let queue = Promise.resolve(), viewId = 0, detail, chats, opening = false;
+  let listFailed = false, menuFailed = false;
+  const enqueue = task => queue = queue.then(task,task);
   // Keep all names in the worker. Only the open catalog needs its full list.
   function menuMonitor(view = monitor?.view()) {
     if (!view) return;
@@ -62,23 +81,26 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
   const publish = async (failed = false) => {
     if (!alive) return;
     listFailed = failed;
-    await orca.host.call('statusBar.update', statusItem(state, failed, monitor?.view())).catch(() => {});
+    // The refresh queued by open() can finish after WPF fails to launch.
+    const status = statusItem(state, failed || menuFailed, monitor?.view());
+    if (menuFailed) status.tooltip = describe(Error('menu'));
+    await orca.host.call('statusBar.update', status).catch(() => {});
   };
   const monitor = models && createModelMonitor({ ...models, list:()=>run(listProviders), onChange:view => {
     if (!alive) return;
     if (menu && visible) menu.send({op:'monitor',monitor:menuMonitor(view)});
     void publish(listFailed);
   }});
-  function request(op = 'list', input, recipient = menu) {
+  function request(op = 'list', input, recipient = menu, guard, actionId) {
     const displayed = op === 'choose' ? state?.rows.find(p => p.id === input.id) : undefined;
     const origin = viewId;
     const sameView = () => menu === recipient && origin === viewId;
     const task = async () => {
-      if (!alive) return;
+      if (!alive || (guard && !guard())) return;
       try {
         let result;
         if (op === 'add') result = await run(call => addProvider(call, input, save));
-        else if (op === 'choose') result = { state:await run(call => selectProvider(call, input.id, displayed)), selected:true };
+        else if (op === 'choose') result = { state:await run(call => selectProvider(call, input.id, displayed, guard)), selected:true };
         else result = { state:await run(listProviders) };
         if (!alive) return;
         state = result.state;
@@ -86,13 +108,17 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
         const response = result.selected ? 'done' : op === 'add' ? 'added' : op === 'refresh' ? 'refreshed' : 'list';
         const message = result.selectFailed ? 'Провайдер добавлен. Выберите его в списке.' :
           op === 'add' ? 'Провайдер добавлен' : op === 'refresh' ? 'Список обновлён' : '';
-        if (menu && visible) menu.send({ ...menuState(state), monitor:menuMonitor(), op: sameView() ? response : 'list', message: sameView() ? message : '' });
+        if (menu && visible) {
+          const op = sameView() ? (actionId ? 'chat-done' : response) : 'list';
+          menu.send({ ...menuState(state), monitor:menuMonitor(), op, viewId:origin, actionId, message:sameView() ? message : '' });
+        }
         await publish();
         return op === 'choose' ? 'Новые чаты Codex · ' + state.current.name : 'Провайдеры Codex · ' + state.rows.length;
       } catch (error) {
         const message = describe(error);
         const badInput = inputErrors.has(error?.message);
-        if (alive && menu && visible && sameView()) menu.send({op:'error', message, code:badInput ? error.message : ''});
+        if (alive && menu && visible && sameView()) menu.send({op:actionId ? 'chat-error' : 'error',
+          viewId:origin, actionId, message, code:badInput ? error.message : ''});
         if (alive && !badInput) {
           if (op === 'choose' || op === 'add') {
             try {
@@ -108,8 +134,7 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
         return message;
       }
     };
-    queue = queue.then(task, task);
-    return queue;
+    return enqueue(task);
   }
   function open(form = false) {
     if (!alive) return;
@@ -120,7 +145,7 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
     if (sameClick) return;
     try {
       if (!menu) {
-        const instance = launch(input => {
+        const instance = deferMenu(launch, input => {
           if (!alive || menu !== instance) return;
           if (input.op === 'dismissed') {
             if (input.viewId !== viewId) return;
@@ -129,6 +154,7 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
             return;
           }
           if (!visible) return;
+          if (input.op.startsWith('chat-')) return chats?.receive(input);
           if (input.op === 'models-detail' && monitor) {
             detail = input.key;
             if (detail) instance.send({op:'monitor',monitor:menuMonitor()});
@@ -147,18 +173,38 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
           if (menu !== instance) return;
           menu = undefined;
           if (alive && failed && visible) {
-            void orca.host.call('statusBar.update', {...statusItem(state,true),tooltip:describe(Error('menu'))}).catch(() => {});
+            menuFailed = true;
+            void publish(listFailed);
           }
           visible = false;
         });
         menu = instance;
       }
       // Only the native window knows whether Orca is covering it.
-      if (visible && !form) { menu.send({op:'toggle', viewId}); return; }
+      if (visible && !form) {
+        if (opening) { visible = false; opening = false; }
+        else menu.send({op:'toggle', viewId});
+        return;
+      }
       visible = true;
       detail = undefined;
       viewId++;
-      menu.send({op:'open', viewId, form, monitor:menuMonitor(), ...(state ? menuState(state) : {})});
+      const shown = viewId, recipient = menu;
+      const active = () => alive && visible && menu === recipient && viewId === shown;
+      const present = () => {
+        if (!active()) return;
+        opening = false;
+        menuFailed = false;
+        menu.send({op:'open',viewId,form,monitor:menuMonitor(),...(state ? menuState(state) : {})});
+      };
+      if (connect) {
+        // Capture the focused window before WPF is allowed to take focus.
+        opening = true;
+        const page = chats = chatMenu({connect,run,viewId,active,enqueue,send:frame=>recipient.send(frame),
+          row:id=>state?.rows.find(p=>p.id === id),choose:(target,id)=>request('choose',target,recipient,active,id)});
+        const shownMenu = page.ready.then(present);
+        enqueue(() => shownMenu);
+      } else present();
       void request();
     } catch { return describe(Error('menu')); }
   }
@@ -191,7 +237,7 @@ export function createController(orca, { run = withCodex, save = storeKey, launc
 let controller;
 export default async function activate(orca) {
   controller?.dispose();
-  controller = createController(orca, {models:{...modelStorage(),probe:probeModels}});
+  controller = createController(orca, {connect:connectOrca, models:{...modelStorage(),probe:probeModels}});
   await controller.start();
 }
 export function deactivate() { controller?.dispose(); }

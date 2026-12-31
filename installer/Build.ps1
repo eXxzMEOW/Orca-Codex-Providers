@@ -9,13 +9,17 @@ $bin = Join-Path $PSScriptRoot 'bin'
 [void][IO.Directory]::CreateDirectory($bin)
 $exe = Join-Path $bin 'Orca-Codex-Providers-Setup.exe'
 $files = [ordered]@{
-    'orca-plugin.json'        = 'B15DCFC57E85FF52BE5C2C7B9BEA2D22EF1EE5E593D189D8285A93E7F8BE44B3'
-    'main.mjs'                = '2C2DA964EA6D5872FABC80C363E005F724117A78A93A42E8EAC65304F35D2022'
-    'providers.mjs'           = '35481A53B85055AFBE109698845C481BBA9B7E6750999EF8497CD81C21158985'
-    'runtime.mjs'             = 'F1BA80A049A693910DB6C4A7398BAF43EBEF1FC3DD1FC5135AE2D1ED7209D07C'
-    'native\ProviderMenu.exe' = 'B55B8FDDFA9FBA75F859E09D111FB9C3755C26DAC3D58FF11304C2B6B26F21AD'
-    'native\ProviderAuth.exe' = '7BC5ECF71D681BB9ACEE156427526AEAF22CD6C739F92D3528936A2051547F2A'
+    'orca-plugin.json'        = '2E39E2CC65BC14CFF831A5EE793961440C4332F3959B2190FE60C21FBA9F4E0E'
+    'main.mjs'                = '5F7A7EEB864BB605B4860279CB762E79E49F8B4522774BB9559BC7662EC4E6A9'
+    'providers.mjs'           = '7DF67C3B219A39BB337D9F9B4D6A5D681920D60FFA6D31C8AE96D1D8F623FC20'
+    'chats.mjs'               = 'AB08535EEBF2255F8ED1815B8430CF5D350E5065F84AFBD476170A74F149A750'
+    'threads.mjs'             = 'A2F1F6B75C89A6D40335637306DDA058342A1FC063E3E49C04C846C457AF8069'
+    'runtime.mjs'             = '2CD1B0420D2FC3AFFB20AB97848B6C1B8443384B5B00552399C9276F24571ADE'
+    'native\ProviderMenu.exe' = 'A5AF1F7B7BC8D4FB4F7B288E504AACDAF50077E18D8A13544904E3CDC6306BB3'
+    'native\ProviderAuth.exe' = 'EC0150EC40F408130CC65CED3B53EDCCE2A30FB56254B2BA468CF9C4FBFF8277'
 }
+$package = Join-Path $PSScriptRoot 'package'
+if (@(Get-ChildItem -LiteralPath $package -Recurse -Force -File).Count -ne $files.Count) { throw 'Unexpected package layout' }
 $resources = foreach ($name in $files.Keys) {
     $file = Get-Item -LiteralPath (Join-Path "$PSScriptRoot\package" $name)
     if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne $files[$name]) { throw "Package mismatch in $name" }
