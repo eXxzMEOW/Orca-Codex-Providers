@@ -81,6 +81,99 @@ internal static partial class MenuTests
         }
     }
 
+    private static void CompactTests()
+    {
+        var rows = Control<StackPanel>("Rows");
+        var card = Control<Border>("Card");
+        var query = Control<TextBox>("Query");
+        var info = new ChatInfo { project="Спектр", source="Lumen · lumen.example", conversation="7c41a5d2", canStart=true, canContinue=true };
+        var state = new MonitorState {minutes=10,enabled=true,rows=Array.ConvertAll(sample,
+            p => new CatalogRow {name=p.name,detail=p.detail,key=p.id,source="http",count=5}),unread=2,
+            events=new[] {new CatalogChange {provider="Atlas", unread=true,at=77,added=new[] {"Orion"},removed=new[] {"Nova"}}}};
+        var open = new Frame {op="open", layout="compact", viewId=31,editable=true, rows=sample, monitor=state};
+        foreach (bool dark in new[] {true,false}) {
+            string theme = dark ? "dark" : "light";
+            menu.Theme(dark); menu.Receive(open);
+            Capture("compact-home-"+theme);
+            Check(card.ActualWidth==268 && card.ActualHeight==239 && Control<ScrollViewer>("Scroller").ActualHeight==120,
+                "Compact geometry " + card.ActualWidth + " x " + card.ActualHeight);
+            Check(!menu.InChat && Control<Grid>("SearchBox").Visibility==Visibility.Collapsed, "Compact list starts collapsed");
+            Press(Key.Up); Press(Key.Up);
+            Check(FocusManager.GetFocusedElement(menu.Window)==Control<Button>("CompactModels"), "Reach models with arrow keys");
+            Press(Key.Right);
+            Check(FocusManager.GetFocusedElement(menu.Window)==Control<Button>("BrowseCatalogs"), "Focus first model command");
+            Capture("compact-models-"+theme);
+            Check(card.ActualHeight==368, "Expanded model group geometry");
+            Press(Key.F5); Check(last.Contains("models-check"),"Group F5 checks models");
+            Click("BrowseChanges"); Capture("compact-events-"+theme);
+            Check(menu.InModels && Control<Button>("MarkRead").Visibility==Visibility.Visible,"Compact unread changes");
+            Click("Back"); Click("BrowsePoll"); Capture("compact-poll-"+theme);
+            Check(FocusManager.GetFocusedElement(menu.Window)==Control<TextBox>("Minutes"),"Monitoring opens at interval");
+            Click("Back"); Click("BrowseCatalogs");
+            Check(Control<StackPanel>("ModelRows").Children.Count == 4,"All compact catalogs");
+            ((Button)Control<StackPanel>("ModelRows").Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Capture("compact-catalog-"+theme);
+            Check(menu.InCatalog && last.Contains("models-detail") && last.Contains("boreal"),"Compact catalog detail");
+            Click("Back"); Click("Back"); Press(Key.Left);
+            Check(Control<Border>("ModelGroup").Visibility==Visibility.Collapsed, "Collapse with left arrow");
+            Click("CompactManage"); Capture("compact-manage-"+theme);
+            Click("CompactAdd"); Capture("compact-add-"+theme);
+            Check(menu.InForm && !menu.InChat, "Compact add form");
+            Check(Control<TextBlock>("FormHint").ActualHeight >= 32, "The API hint wraps in a narrow form");
+            ShortPage("compact form");
+            Click("Back"); Press(Key.Escape);
+            Check(Control<Border>("ManageGroup").Visibility==Visibility.Collapsed, "Escape closes section");
+            Click("ToggleSearch");
+            Check(FocusManager.GetFocusedElement(menu.Window)==query && Control<Grid>("SearchBox").Visibility==Visibility.Visible, "Compact search focus");
+            query.Text="boreal.example"; Capture("compact-search-"+theme);
+            Check(rows.Children.Count==1 && !menu.InChat, "Search compact rows without running an action");
+            Press(Key.Down); Press(Key.Enter);
+            Check(menu.InChat && last.Contains("chat-inspect") && last.Contains("boreal") && Control<StackPanel>("Chooser").Visibility==Visibility.Collapsed,
+                "Compact selection opens actions");
+            menu.Receive(new Frame {op="chat-info",viewId=31,actionId=1,info=info});
+            Capture("compact-actions-"+theme); ShortPage("compact actions");
+            Press(Key.Down);
+            Check(FocusManager.GetFocusedElement(menu.Window)==Control<Button>("ChatTab"),"Compact first action is a blank chat");
+            Click("ChatContinue");
+            menu.Receive(new Frame {op="chat-confirm",viewId=31,actionId=1,info=info,challenge="sample"});
+            Capture("compact-confirm-"+theme);
+            Check(FocusManager.GetFocusedElement(menu.Window)==Control<Button>("ChatCancel") && card.ActualHeight==319,"Compact consent geometry and safe focus");
+            Press(Key.Escape);
+            Check(menu.InChat && last.Contains("chat-inspect") && !Control<Button>("ChatContinue").IsEnabled, "Cancel rechecks compact target");
+            Press(Key.Escape);
+            Check(!menu.InChat && query.Text=="boreal.example" && rows.Children.Count==1, "Compact back preserves filter");
+            Press(Key.Escape); Press(Key.Escape);
+            Check(query.Text=="" && Control<Grid>("SearchBox").Visibility==Visibility.Collapsed,"Escape clears and hides search");
+            ((Button)rows.Children[3]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            menu.Receive(new Frame {op="chat-info",viewId=31,actionId=3,info=info});
+            Capture("compact-long-"+theme);
+            Check(Control<TextBlock>("TargetName").ActualHeight >= 32 && Control<TextBlock>("TargetDetail").Text==sample[3].detail,
+                "Whole compact recipient and domain before action");
+            Press(Key.Escape);
+        }
+        foreach (var action in new[] {"tab","window","default","continue"}) {
+            menu.Receive(open);
+            ((Button)rows.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            menu.Receive(new Frame {op="chat-info",viewId=31,actionId=1,info=info});
+            if (action=="continue") {
+                Click("ChatContinue");
+                Check(!last.Contains("chat-run"), "History remains opt-in");
+                menu.Receive(new Frame {op="chat-confirm",viewId=31,actionId=1,info=info,challenge="compact-token"});
+                Click("ChatAccept");
+                Check(last.Contains("compact-token"),"Only approved continuation carries challenge");
+            } else Click(action=="tab" ? "ChatTab" : action=="window" ? "ChatWindow" : "ChatDefault");
+            Check(last.Contains("chat-run") && last.Contains(action) && menu.ChatRunning,"Compact command " + action);
+            menu.Receive(new Frame {op="chat-error",viewId=31,actionId=1,message="Проверьте проект"});
+            Check(!menu.InChat && !menu.ChatRunning && Control<TextBlock>("Notice").Text=="Проверьте проект", "Recover to compact list");
+        }
+        menu.Receive(new Frame {op="open",layout="compact",editable=false,rows=sample});
+        Check(!rows.Children[1].IsEnabled && rows.Children[0].IsEnabled, "Compact read-only state");
+        Press(Key.Down); Press(Key.Right);
+        Check(menu.InChat && last.Contains("atlas"), "Open compact actions with Right");
+        Press(Key.Escape);
+        Check(FocusManager.GetFocusedElement(menu.Window)==rows.Children[0], "Back returns to chosen row");
+    }
+
     private static void ChatTests()
     {
         var info = new ChatInfo {project="Пробный проект", source="Xingchiapi · api.xingchiapi.com", conversation="1234abcd",

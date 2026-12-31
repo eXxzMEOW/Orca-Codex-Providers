@@ -137,6 +137,14 @@ internal static partial class MenuTests
         Check(!Control<TextBlock>("UpdateNotice").Text.Contains("internal-details") && rows.Children.Count==0 && Control<Button>("Refresh").IsEnabled,"Safe error and retry");
         Click("Back");
         Open(false); menu.Download=source; Click("OpenUpdates"); Capture("updates-light"); Click("Back");
+        foreach (bool dark in new[] {true,false}) {
+            menu.Theme(dark);
+            menu.Receive(new Frame {op="open",layout="compact",editable=true,rows=sample});
+            Click("CompactManage"); Click("CompactUpdates"); Capture("compact-updates-"+(dark ? "dark" : "light"));
+            Check(menu.InUpdates && rows.Children.Count==6, "Compact updates list");
+            CheckHeading(); ShortPage("compact updates"); Click("Back");
+            Check(System.Windows.Input.FocusManager.GetFocusedElement(menu.Window)==Control<Button>("CompactManage"),"Return to management");
+        }
     }
     private static void CatalogTests()
     {
@@ -274,12 +282,20 @@ internal static partial class MenuTests
             Click("EditModelKey"); password.Password=secret;
             state.rows=new[]{gateway,builtin}; update();
             using (var value=password.SecurePassword) Check(value.Length==0 && !menu.InCatalog && menu.InModels && !Directory.EnumerateFiles(temp,"*.dpapi",SearchOption.AllDirectories).Any(),"Stale catalog editor discarded safely");
+            Click("Back"); Check(!menu.InModels && Control<TextBox>("Query").Text=="xing","Back to providers keeps original query");
+            foreach (bool dark in new[] {true,false}) {
+                menu.Theme(dark);
+                menu.Receive(new Frame {op="open",layout="compact",editable=true,rows=demo,monitor=state});
+                Click("CompactModels"); Click("BrowseCatalogs"); open(0); Click("EditModelKey");
+                Capture("compact-access-"+(dark ? "dark" : "light"));
+                Check(menu.InAccess, "Open model access in compact view"); CheckHeading(); ShortPage("compact access");
+            }
         }
         finally {
             Environment.SetEnvironmentVariable("LOCALAPPDATA",previous);
             if ((File.GetAttributes(temp) & FileAttributes.ReparsePoint)==0) Directory.Delete(temp,true);
         }
-        Click("Back"); Check(!menu.InModels && Control<TextBox>("Query").Text=="xing","Back to providers keeps original query");
+        Open(true); update();
         Click("Add"); Control<TextBox>("ProviderName").Text="Черновик"; update();
         Check(menu.InForm && Control<TextBox>("ProviderName").Text=="Черновик","Background updates do not reset provider input");
         Control<TextBox>("Endpoint").Text="https://example.invalid/v1"; Click("Save"); update();
@@ -442,6 +458,7 @@ internal static partial class MenuTests
         UpdateTests();
         CatalogTests();
         ModelTests();
+        CompactTests();
         ExpandedTests();
         ChatTests();
         menu.Window.Close();

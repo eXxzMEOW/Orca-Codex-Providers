@@ -52,9 +52,12 @@ internal sealed partial class MenuView
         target = null; inspected = null; challenge = null; asking = false;
         running = false;
         continueChat.ToolTip = null;
+        Get<ContentControl>("TargetIcon").Content = null;
+        Show(Get<DockPanel>("CompactSource"),false);
         useDefault.IsEnabled = newTab.IsEnabled = newWindow.IsEnabled = continueChat.IsEnabled = false;
         Show(Get<StackPanel>("ChatActions"), false);
         foreach (var id in new[] {"ChatName","ChatAddress","ChatProject","ChatCurrent","ChatHint",
+                                  "TargetName","TargetDetail","ProjectLine","SourceLine",
                                   "TransferProject","TransferChat","TransferFrom","TransferTo"}) {
             var label = Get<TextBlock>(id);
             label.Text = ""; label.ToolTip = null;
@@ -69,9 +72,10 @@ internal sealed partial class MenuView
 
     private void ChatPage(string page)
     {
-        Show(Get<StackPanel>("Quick"), page == "list");
-        Show(Get<StackPanel>("ChatActions"), page == "list" && InChat);
-        Show(Get<TextBlock>("ChoosePrompt"), !InChat);
+        bool actions = compact ? page == "actions" : page == "list";
+        Show(Get<StackPanel>("Quick"), actions);
+        Show(Get<StackPanel>("ChatActions"), actions && InChat);
+        Show(Get<TextBlock>("ChoosePrompt"), !compact && !InChat);
         Show(Get<StackPanel>("ChatConfirmation"), page == "confirm");
         Back.ToolTip = Confirming ? "К действиям" : "К списку";
         AutomationProperties.SetName(Back, (string)Back.ToolTip);
@@ -86,11 +90,17 @@ internal sealed partial class MenuView
         var name = Get<TextBlock>("ChatName"); name.ToolTip = full; name.Text = row.name;
         var address = Get<TextBlock>("ChatAddress"); address.Text = full;
         bool longName = row.name.Length > 21 || row.detail.Length > 23;
-        Show(address,longName); Show(name,!longName);
+        Show(address,!compact && longName); Show(name,!longName);
+        if (compact) {
+            Get<ContentControl>("TargetIcon").Content = ProviderIcon(row);
+            Get<TextBlock>("TargetName").Text = row.name;
+            Get<TextBlock>("TargetDetail").Text = row.detail;
+            Get<TextBlock>("ProjectLine").Text = "Проверяем проект и вкладку…";
+        }
         var label = Get<TextBlock>("DefaultAction");
         label.Text = row.active ? "Уже выбран по умолчанию" : "Выбрать по умолчанию";
         AutomationProperties.SetName(useDefault, label.Text);
-        Show(Get<TextBlock>("DefaultHint"), !row.active);
+        Show(Get<TextBlock>("DefaultHint"), !compact && !row.active);
         useDefault.IsEnabled = editable && !row.active;
         newTab.IsEnabled = newWindow.IsEnabled = continueChat.IsEnabled = false;
         cancel.IsEnabled = accept.IsEnabled = true;
@@ -98,6 +108,7 @@ internal sealed partial class MenuView
         Show(Get<TextBlock>("ChatCurrent"), false); Show(Get<TextBlock>("ChatHint"), false);
         Show(Get<StackPanel>("ChatActions"), true);
         Show(Get<TextBlock>("ChoosePrompt"), false);
+        if (compact) Page("actions");
         Remeasure(name); Remeasure(address); Remeasure(label);
         send(new {op="chat-inspect", viewId, actionId, id=row.id, revision=row.revision});
     }
@@ -158,7 +169,13 @@ internal sealed partial class MenuView
         current.Text = "Из " + (separator > 0 ? source.Substring(0,separator) : source);
         continueChat.ToolTip = String.IsNullOrEmpty(source) ? info.reason : "В этой вкладке · " + source;
         ToolTipService.SetShowOnDisabled(continueChat,true);
-        Show(current, !String.IsNullOrEmpty(info.source));
+        Show(current, !compact && !String.IsNullOrEmpty(info.source));
+        var origin = Get<TextBlock>("SourceLine");
+        var location = Get<TextBlock>("ProjectLine");
+        location.Text = String.IsNullOrEmpty(info.project) ? "Чаты в Orca" : "Проект · " + info.project;
+        origin.Text = "В этой вкладке · " + source;
+        Show(Get<DockPanel>("CompactSource"), compact && source.Length > 0);
+        Remeasure(location); Remeasure(origin);
         var hint = Get<TextBlock>("ChatHint");
         hint.Text = String.Join(" ",new[] {info.startReason,info.reason}.Where(x=>!String.IsNullOrEmpty(x)).Distinct());
         Show(hint, hint.Text.Length > 0);

@@ -5,6 +5,11 @@
         AllowsTransparency="True" FontSize="12.5" Foreground="{DynamicResource Ink}"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale" KeyboardNavigation.TabNavigation="Cycle">
   <Window.Resources>
+    <StreamGeometry x:Key="controls">M3 6h10m5 0h3M3 12h3m5 0h10M3 18h10m5 0h3M18 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M11 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M18 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0</StreamGeometry>
+    <StreamGeometry x:Key="up">m6.5 14.5 5.5-5.4 5.5 5.4</StreamGeometry>
+    <StreamGeometry x:Key="models">m3 7 9-4.5L21 7l-9 4.5zM3 12l9 4.5 9-4.5M3 17l9 4.5 9-4.5</StreamGeometry>
+    <StreamGeometry x:Key="history">M3 4v6h6M3.4 10a8.8 8.8 0 1 1 1.4 7.8M12 7v5l3 2</StreamGeometry>
+    <StreamGeometry x:Key="chat">M21 14a4 4 0 0 1-4 4H9l-6 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z</StreamGeometry>
     <StreamGeometry x:Key="atlas">M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3C6.8 8 6.8 16 12 21c5.2-5 5.2-13 0-18Z</StreamGeometry>
     <StreamGeometry x:Key="boreal">M2 19 9 5l3.2 6.3L15 6l7 13H2zM5.6 11.8l2.6 1.5 2.4-2.1 2.5 2.6</StreamGeometry>
     <StreamGeometry x:Key="north">M12 2.5 14.5 9 21 12l-6.5 2.5L12 21.5 9.5 15 3 12l6.5-3ZM5.5 5l.1.1m12.8 13.8.1.1m0-14L18 5.5M5.5 19l.4-.4</StreamGeometry>
@@ -106,6 +111,20 @@
     <Style x:Key="ChatAction" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="MinHeight" Value="31"/><Setter Property="Padding" Value="9,0"/>
     </Style>
+    <Style x:Key="GroupButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Height" Value="30"/><Setter Property="Padding" Value="8,0"/>
+      <Style.Triggers>
+        <Trigger Property="Tag" Value="open"><Setter Property="Background" Value="{DynamicResource Active}"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="GroupItem" TargetType="Button" BasedOn="{StaticResource GroupButton}">
+      <Setter Property="Padding" Value="5,0,8,0"/><Setter Property="FontSize" Value="12"/>
+    </Style>
+    <Style x:Key="GroupPanel" TargetType="Border">
+      <Setter Property="Visibility" Value="Collapsed"/><Setter Property="Margin" Value="16,2,0,2"/>
+      <Setter Property="Padding" Value="11,2,0,3"/><Setter Property="BorderThickness" Value="1,0,0,0"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+    </Style>
     <Style x:Key="Choice" TargetType="CheckBox">
       <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="VerticalContentAlignment" Value="Center"/>
@@ -113,12 +132,12 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
-            <StackPanel Orientation="Horizontal">
+            <DockPanel>
               <Border x:Name="TickBox" Width="16" Height="16" BorderThickness="1" BorderBrush="{DynamicResource Muted}" CornerRadius="4" VerticalAlignment="Center" Background="{DynamicResource Field}">
                 <Path x:Name="Tick" Data="M3,7 L6,10 L11,4" Stroke="{DynamicResource OnAction}" StrokeThickness="1.6" StrokeLineJoin="Round" Visibility="Hidden"/>
               </Border>
               <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center"/>
-            </StackPanel>
+            </DockPanel>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True"><Setter TargetName="TickBox" Property="Background" Value="{DynamicResource Action}"/><Setter TargetName="TickBox" Property="BorderBrush" Value="{DynamicResource Action}"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TickBox" Property="BorderBrush" Value="{DynamicResource Focus}"/></Trigger>
@@ -197,6 +216,9 @@
           <TextBlock x:Name="PageTitle" Style="{StaticResource Heading}" Margin="3,0,0,0" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="ToggleSearch" Visibility="Collapsed" Style="{StaticResource IconButton}" ToolTip="Поиск (Ctrl+F)" AutomationProperties.Name="Поиск провайдеров" Width="28" Height="28">
+            <Path Style="{StaticResource Glyph}" Data="{StaticResource search}"/>
+          </Button>
           <Button x:Name="Refresh" Style="{StaticResource IconButton}" ToolTip="Обновить список (F5)" AutomationProperties.Name="Обновить список" Margin="3,0,0,0">
             <Path Style="{StaticResource Glyph}" Data="{StaticResource refresh}"/>
           </Button>
@@ -226,10 +248,21 @@
         <TextBlock x:Name="Locked" Style="{StaticResource Hint}" Visibility="Collapsed" Text="Выбор заблокирован в настройках Codex" Margin="16,7,16,2" TextWrapping="Wrap"/>
       </StackPanel>
       <StackPanel x:Name="Quick">
-        <Border Style="{StaticResource Divider}"/>
+        <Border x:Name="QuickDivider" Style="{StaticResource Divider}"/>
         <TextBlock x:Name="ChoosePrompt" Style="{StaticResource Hint}" Text="Выберите доступного провайдера" TextAlignment="Center" Height="136" Padding="0,59,0,0"/>
         <StackPanel x:Name="ChatActions" Margin="6,0" Visibility="Collapsed">
-          <DockPanel Margin="10,0" Height="23">
+          <DockPanel x:Name="CompactRoute" Margin="9,0,9,3" MinHeight="42" Visibility="Collapsed">
+            <ContentControl x:Name="TargetIcon" VerticalAlignment="Center" Margin="0,0,8,0" Focusable="False"/>
+            <StackPanel VerticalAlignment="Center" Margin="0,4">
+              <TextBlock x:Name="TargetName" TextWrapping="Wrap" LineHeight="16" LineStackingStrategy="BlockLineHeight" FontWeight="Medium"/>
+              <TextBlock x:Name="TargetDetail" TextWrapping="Wrap" LineHeight="15" LineStackingStrategy="BlockLineHeight" Style="{StaticResource Hint}"/>
+            </StackPanel>
+          </DockPanel>
+          <DockPanel x:Name="CompactProject" MinHeight="24" Margin="10,0" Visibility="Collapsed">
+            <Path Style="{StaticResource Glyph}" Data="{StaticResource folder}" Margin="0,0,4,0"/>
+            <TextBlock x:Name="ProjectLine" TextWrapping="Wrap" Style="{StaticResource Hint}" VerticalAlignment="Center" FontSize="11"/>
+          </DockPanel>
+          <DockPanel x:Name="ExpandedRoute" Margin="10,0" Height="23">
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" MaxWidth="119" VerticalAlignment="Center">
               <Path Style="{StaticResource Glyph}" Data="{StaticResource folder}" Margin="0,0,4,0"/>
               <TextBlock x:Name="ChatProject" MaxWidth="102" FontSize="11" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis"/>
@@ -238,15 +271,14 @@
             <TextBlock x:Name="ChatName" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
           </DockPanel>
           <TextBlock x:Name="ChatAddress" Style="{StaticResource Hint}" TextWrapping="Wrap" Visibility="Collapsed" Margin="10,0,10,6"/>
-          <Grid Margin="4,3">
-            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="6"/><ColumnDefinition/></Grid.ColumnDefinitions>
-            <Button x:Name="ChatTab" Style="{StaticResource TileButton}" AutomationProperties.Name="Новый чат во вкладке" ToolTip="Новый чат во вкладке без истории">
-              <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Glyph}" Data="{StaticResource tab}" Stroke="{DynamicResource Ink}"/><TextBlock Text="Новая вкладка" Margin="6,0,0,0"/></StackPanel>
+          <UniformGrid x:Name="ChatButtons" Margin="1,3" Columns="2">
+            <Button x:Name="ChatTab" Margin="3,0" Style="{StaticResource TileButton}" AutomationProperties.Name="Новый чат во вкладке" ToolTip="Новый чат во вкладке без истории">
+              <DockPanel><Path x:Name="TabIcon" Style="{StaticResource Glyph}" Data="{StaticResource tab}"/><TextBlock x:Name="TabLabel" VerticalAlignment="Center" TextWrapping="Wrap"/></DockPanel>
             </Button>
-            <Button x:Name="ChatWindow" Grid.Column="2" Style="{StaticResource TileButton}" AutomationProperties.Name="Новый чат в отдельном окне" ToolTip="Новый чат в отдельном окне без истории">
-              <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Glyph}" Data="{StaticResource window}" Stroke="{DynamicResource Ink}"/><TextBlock Text="Отдельное окно" Margin="6,0,0,0"/></StackPanel>
+            <Button x:Name="ChatWindow" Margin="3,0" Style="{StaticResource TileButton}" AutomationProperties.Name="Новый чат в отдельном окне" ToolTip="Новый чат в отдельном окне без истории">
+              <DockPanel><Path x:Name="WindowIcon" Style="{StaticResource Glyph}" Data="{StaticResource window}"/><TextBlock x:Name="WindowLabel" VerticalAlignment="Center" TextWrapping="Wrap"/></DockPanel>
             </Button>
-          </Grid>
+          </UniformGrid>
           <Button x:Name="ChatContinue" Style="{StaticResource ChatAction}" AutomationProperties.Name="Продолжить с историей…">
             <DockPanel>
               <Path Style="{StaticResource Glyph}" Data="{StaticResource fork}" Margin="0,0,8,0"/>
@@ -254,8 +286,12 @@
               <TextBlock x:Name="ChatCurrent" TextAlignment="Right" Style="{StaticResource Hint}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0,0,0"/>
             </DockPanel>
           </Button>
+          <DockPanel x:Name="CompactSource" Margin="9,6,9,0" Visibility="Collapsed">
+            <Path Style="{StaticResource Glyph}" Data="{StaticResource chat}" VerticalAlignment="Top" Margin="0,1,5,0"/>
+            <TextBlock x:Name="SourceLine" TextWrapping="Wrap" Style="{StaticResource Hint}"/>
+          </DockPanel>
           <TextBlock x:Name="ChatHint" Style="{StaticResource Hint}" Margin="10,5,10,2" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-          <Border Style="{StaticResource Divider}" Margin="6,5"/>
+          <Border x:Name="DefaultDivider" Style="{StaticResource Divider}" Margin="6,5"/>
           <Button x:Name="ChatDefault" Style="{StaticResource ChatAction}" ToolTip="Для новых чатов с общими настройками Codex">
             <DockPanel>
               <Path Style="{StaticResource Glyph}" Data="{StaticResource tick}" Margin="0,0,8,0"/>
@@ -285,7 +321,7 @@
         </Grid>
       </StackPanel>
       <StackPanel x:Name="Editor" Margin="15,0,15,0" Visibility="Collapsed">
-        <TextBlock Style="{StaticResource Hint}" Text="Для сервисов с поддержкой Responses API" Margin="1,6,0,1"/>
+        <TextBlock x:Name="FormHint" Style="{StaticResource Hint}" Text="Для сервисов с поддержкой Responses API" TextWrapping="Wrap" Margin="1,6,0,1"/>
         <TextBlock Style="{StaticResource Label}" Text="Название"/>
         <Grid>
           <TextBox x:Name="ProviderName" Style="{StaticResource Input}" MaxLength="64" AutomationProperties.Name="Название"/>
@@ -304,22 +340,24 @@
           <PasswordBox x:Name="ApiKey" Style="{StaticResource Input}" MaxLength="8192" AutomationProperties.Name="API-ключ"/>
           <TextBlock x:Name="KeyHint" Text="Вставьте ключ" Style="{StaticResource Placeholder}"/>
         </Grid>
-        <StackPanel Orientation="Horizontal" Margin="1,6,0,0">
+        <DockPanel Margin="1,6,0,0">
           <Path Stroke="{DynamicResource Muted}" StrokeThickness="1.2" StrokeLineJoin="Round" VerticalAlignment="Center" Width="14" Height="14"
                 Data="M2.5,6 H11.5 V12.5 H2.5 Z M4.3,6 V4 A2.7,2.7 0 0 1 9.7,4 V6 M7,8.5 V10"/>
-          <TextBlock Style="{StaticResource Hint}" Text="Ключ хранится в Windows DPAPI" Margin="5,0,0,0"/>
-        </StackPanel>
-        <CheckBox x:Name="SelectNew" Style="{StaticResource Choice}" Content="Сразу выбрать для новых чатов" Margin="1,14,0,0"/>
+          <TextBlock Style="{StaticResource Hint}" Text="Ключ хранится в Windows DPAPI" TextWrapping="Wrap" Margin="5,0,0,0"/>
+        </DockPanel>
+        <CheckBox x:Name="SelectNew" Style="{StaticResource Choice}" AutomationProperties.Name="Сразу выбрать для новых чатов" Margin="1,14,0,0">
+          <TextBlock Text="Сразу выбрать для новых чатов" TextWrapping="Wrap"/>
+        </CheckBox>
       </StackPanel>
       <StackPanel x:Name="Models" Margin="14,10,14,12" Visibility="Collapsed">
-        <Grid x:Name="MonitorSettings">
+        <WrapPanel x:Name="MonitorSettings">
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <CheckBox x:Name="AutoPoll" Content="Авто" Style="{StaticResource Choice}" VerticalAlignment="Center" ToolTip="Проверять модели всех провайдеров автоматически"/>
             <TextBox x:Name="Minutes" Style="{StaticResource Input}" Width="53" Height="30" Margin="13,0,6,0" Padding="4,0" MaxLength="4" TextAlignment="Center" AutomationProperties.Name="Интервал проверки в минутах"/>
             <TextBlock Text="мин" VerticalAlignment="Center" Style="{StaticResource Hint}"/>
           </StackPanel>
-          <Button x:Name="ApplyPoll" Style="{StaticResource MiniButton}" Content="Применить" HorizontalAlignment="Right" Background="{DynamicResource Active}" Padding="11,2"/>
-        </Grid>
+          <Button x:Name="ApplyPoll" Style="{StaticResource MiniButton}" Content="Применить" Margin="8,0,0,0" Background="{DynamicResource Active}" Padding="11,2"/>
+        </WrapPanel>
         <Grid Margin="0,6,0,6">
           <TextBlock x:Name="PollTime" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,98,0"/>
           <Button x:Name="CheckNow" Style="{StaticResource MiniButton}" Content="Проверить все" HorizontalAlignment="Right" ToolTip="Проверить все каталоги сейчас (F5)"/>
@@ -351,10 +389,10 @@
             <TextBlock x:Name="ModelNames" TextWrapping="Wrap" LineHeight="23" Margin="2,4,6,4"/>
           </ScrollViewer>
           <Border Background="{DynamicResource Line}" Height="1" Margin="0,6,0,7"/>
-          <Grid>
-            <Button x:Name="EditModelKey" Style="{StaticResource MiniButton}" Content="Ключ для /models" HorizontalAlignment="Left"/>
-            <Button x:Name="CheckDetail" Style="{StaticResource MiniButton}" Content="Проверить" Background="{DynamicResource Active}" HorizontalAlignment="Right"/>
-          </Grid>
+          <WrapPanel>
+            <Button x:Name="EditModelKey" Style="{StaticResource MiniButton}" Content="Ключ для /models" Margin="0,0,6,0"/>
+            <Button x:Name="CheckDetail" Style="{StaticResource MiniButton}" Content="Проверить" Background="{DynamicResource Active}"/>
+          </WrapPanel>
         </StackPanel>
         <StackPanel x:Name="ModelAccess" Visibility="Collapsed">
           <TextBlock Text="Отдельный API-ключ" Style="{StaticResource Label}"/>
@@ -366,7 +404,7 @@
         </StackPanel>
       </StackPanel>
       <StackPanel x:Name="Updates" Margin="15,8,15,15" Visibility="Collapsed">
-        <TextBlock x:Name="VersionInfo" Style="{StaticResource Hint}"/>
+        <TextBlock x:Name="VersionInfo" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
         <Border Background="{DynamicResource Line}" Height="1" Margin="0,12,0,6"/>
         <ScrollViewer MaxHeight="180" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False">
           <StackPanel x:Name="ReleaseRows"/>
@@ -375,6 +413,81 @@
         <Button x:Name="Install" Style="{StaticResource ActionButton}" Visibility="Collapsed" Margin="0,14,0,0"/>
       </StackPanel>
       <TextBlock x:Name="Notice" Margin="16,7,16,2" FontSize="12" Visibility="Collapsed" TextWrapping="Wrap"/>
+      <StackPanel x:Name="CompactFooter" Visibility="Collapsed" Margin="0,0,0,6">
+        <Border Style="{StaticResource Divider}"/>
+        <StackPanel Margin="6,0">
+          <Button x:Name="CompactModels" Style="{StaticResource GroupButton}" AutomationProperties.Name="Модели">
+            <DockPanel>
+              <Path Style="{StaticResource Glyph}" Data="{StaticResource pulse}" Margin="0,0,8,0"/>
+              <Path x:Name="CompactModelsArrow" Style="{StaticResource Glyph}" Data="{StaticResource down}" DockPanel.Dock="Right" Opacity="0.76" Margin="7,0,0,0"/>
+              <TextBlock x:Name="CompactBadge" DockPanel.Dock="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="11" Foreground="{DynamicResource Muted}" MaxWidth="105"/>
+              <Ellipse x:Name="CompactDot" DockPanel.Dock="Right" Width="6" Height="6" Margin="0,0,5,0" Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
+              <TextBlock Text="Модели" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+          </Button>
+          <Border x:Name="ModelGroup" Style="{StaticResource GroupPanel}">
+            <StackPanel>
+              <Button x:Name="BrowseCatalogs" Style="{StaticResource GroupItem}" AutomationProperties.Name="Каталоги">
+                <DockPanel>
+                  <Path Style="{StaticResource Glyph}" Data="{StaticResource models}" Margin="0,0,8,0"/>
+                  <Path Style="{StaticResource Glyph}" Data="{StaticResource right}" DockPanel.Dock="Right" Opacity="0.76" Margin="7,0,0,0"/>
+                  <TextBlock x:Name="CatalogCount" DockPanel.Dock="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="10.5" Foreground="{DynamicResource Muted}" MaxWidth="72"/>
+                  <TextBlock Text="Каталоги" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+              </Button>
+              <Button x:Name="BrowseChanges" Style="{StaticResource GroupItem}" AutomationProperties.Name="Изменения">
+                <DockPanel>
+                  <Path Style="{StaticResource Glyph}" Data="{StaticResource history}" Margin="0,0,8,0"/>
+                  <Path Style="{StaticResource Glyph}" Data="{StaticResource right}" DockPanel.Dock="Right" Opacity="0.76" Margin="7,0,0,0"/>
+                  <TextBlock x:Name="ChangeCount" DockPanel.Dock="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="10.5" Foreground="{DynamicResource Muted}" MaxWidth="72"/>
+                  <TextBlock Text="Изменения" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+              </Button>
+              <Button x:Name="BrowsePoll" Style="{StaticResource GroupItem}" AutomationProperties.Name="Мониторинг">
+                <DockPanel>
+                  <Path Style="{StaticResource Glyph}" Data="{StaticResource controls}" Margin="0,0,8,0"/>
+                  <Path Style="{StaticResource Glyph}" Data="{StaticResource right}" DockPanel.Dock="Right" Opacity="0.76" Margin="7,0,0,0"/>
+                  <TextBlock x:Name="CompactInterval" DockPanel.Dock="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="10.5" Foreground="{DynamicResource Muted}" MaxWidth="72"/>
+                  <TextBlock Text="Мониторинг" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+              </Button>
+              <Button x:Name="CheckAll" Style="{StaticResource GroupItem}" AutomationProperties.Name="Проверить все">
+                <DockPanel>
+                  <Path Style="{StaticResource Glyph}" Data="{StaticResource refresh}" Margin="0,0,8,0"/>
+                  <TextBlock x:Name="CheckShortcut" DockPanel.Dock="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="10.5" Foreground="{DynamicResource Muted}" MaxWidth="72" Text="F5"/>
+                  <TextBlock Text="Проверить все" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+              </Button>
+            </StackPanel>
+          </Border>
+          <Button x:Name="CompactManage" Style="{StaticResource GroupButton}" AutomationProperties.Name="Управление">
+            <DockPanel>
+              <Path Style="{StaticResource Glyph}" Data="{StaticResource controls}" Margin="0,0,8,0"/>
+              <Path x:Name="CompactManageArrow" Style="{StaticResource Glyph}" Data="{StaticResource down}" DockPanel.Dock="Right" Opacity="0.76" Margin="7,0,0,0"/>
+              <TextBlock Text="Управление" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+          </Button>
+          <Border x:Name="ManageGroup" Style="{StaticResource GroupPanel}">
+            <StackPanel>
+              <Button x:Name="CompactAdd" Style="{StaticResource GroupItem}" AutomationProperties.Name="Добавить провайдера">
+                <DockPanel>
+                  <Path Style="{StaticResource Glyph}" Data="{StaticResource plus}" Margin="0,0,8,0"/>
+                  <Path Style="{StaticResource Glyph}" Data="{StaticResource right}" DockPanel.Dock="Right" Opacity="0.76" Margin="7,0,0,0"/>
+                  <TextBlock Text="Добавить провайдера" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+              </Button>
+              <Button x:Name="CompactUpdates" Style="{StaticResource GroupItem}" AutomationProperties.Name="Обновления">
+                <DockPanel>
+                  <Path Style="{StaticResource Glyph}" Data="{StaticResource update}" Margin="0,0,8,0"/>
+                  <Path Style="{StaticResource Glyph}" Data="{StaticResource right}" DockPanel.Dock="Right" Opacity="0.76" Margin="7,0,0,0"/>
+                  <TextBlock x:Name="CompactVersion" DockPanel.Dock="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="10.5" Foreground="{DynamicResource Muted}" MaxWidth="72"/>
+                  <TextBlock Text="Обновления" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+              </Button>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </StackPanel>
       <StackPanel x:Name="Footer">
         <Border Style="{StaticResource Divider}"/>
         <Grid Margin="6,0,6,6">

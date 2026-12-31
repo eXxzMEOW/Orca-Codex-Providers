@@ -3,6 +3,7 @@ using System.Linq;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
@@ -12,6 +13,7 @@ using KeyCode = System.Windows.Input.Key;
 public sealed class Frame
 {
     public string op { get; set; }
+    public string layout { get; set; }
     public string code { get; set; }
     public string message { get; set; }
     public bool editable { get; set; }
@@ -87,6 +89,7 @@ internal sealed partial class MenuView
         InitUpdates();
         InitModels();
         InitChats();
+        InitLayout();
         Window.PreviewKeyDown += OnKey;
     }
 
@@ -94,7 +97,7 @@ internal sealed partial class MenuView
     {
         clearMessage.Stop();
         var subtitle = Get<TextBlock>("Subtitle");
-        bool summary = !String.IsNullOrEmpty(text) && !error && OnList;
+        bool summary = !String.IsNullOrEmpty(text) && !error && OnList && !compact;
         Show(Get<TextBlock>("DefaultName"),!summary);
         subtitle.Text = summary ? text : "Для новых чатов";
         subtitle.Foreground = Ink(summary ? "Accent" : "Muted");
@@ -110,7 +113,8 @@ internal sealed partial class MenuView
     {
         busy = on;
         Query.IsReadOnly = on;
-        Clear.IsEnabled = !on;
+        Clear.IsEnabled = search.IsEnabled = !on;
+        Get<StackPanel>("CompactFooter").IsEnabled = !on;
         Get<StackPanel>("Quick").IsEnabled = !on;
         Refresh.IsEnabled = Rows.IsEnabled = Editor.IsEnabled = Save.IsEnabled = Add.IsEnabled = Back.IsEnabled = !on;
         Get<Button>("OpenUpdates").IsEnabled = Get<Button>("OpenModels").IsEnabled = !on;
@@ -121,6 +125,8 @@ internal sealed partial class MenuView
     {
         StopUpdates();
         ResetModels();
+        searchOpen = false; ToggleGroup(null);
+        AutomationProperties.SetItemStatus(search,"Поиск скрыт");
         ClearChat();
         Busy(false);
         Message(null);
@@ -139,17 +145,30 @@ internal sealed partial class MenuView
 
     internal void FocusInput()
     {
-        if (Confirming) { FocusChat(); return; }
+        if (Confirming || InActions) { FocusChat(); return; }
         if (InModels) { FocusModels(); return; }
         if (InUpdates) { FocusControl(Back); return; }
+        if (OnList && compact && !searchOpen) {
+            var row = Rows.Children.Cast<Button>().FirstOrDefault(b => b.IsEnabled && ((ProviderRow)b.DataContext).id == selectedId);
+            FocusControl(row ?? search); return;
+        }
         FocusControl(InForm ? Name : Query);
     }
 
     private void GoBack()
     {
-        if (Confirming) { LeaveChat(); Page("list"); }
+        if (Confirming) {
+            var previous = target;
+            LeaveChat();
+            if (compact && previous != null) InspectChat(previous); else Page("list");
+        }
+        else if (InActions) { LeaveChat(); Page("list"); }
         else if (InAccess) Page("catalog");
         else if (InCatalog) Page("models");
+        else if (compact && group != null) {
+            Page("list");
+            FocusControl(group == "Model" ? modelGroup : manageGroup);
+        }
         else Page("list");
     }
 
@@ -157,18 +176,18 @@ internal sealed partial class MenuView
     {
         StopUpdates();
         bool show = page == "add", list = page == "list";
-        if (target != null && page != "confirm" && !list) LeaveChat();
+        if (target != null && page != "confirm" && page != "actions" && !list) LeaveChat();
         Get<ScrollViewer>("Viewport").ScrollToTop();
         Message(null);
         if (!show) { Key.Clear(); Name.Clear(); Endpoint.Clear(); SelectNew.IsChecked = false; }
-        Get<TextBlock>("PageTitle").Text = page == "confirm" ? "Продолжить чат?" :
+        Get<TextBlock>("PageTitle").Text = page == "actions" ? "Действия" : page == "confirm" ? "Продолжить чат?" :
             show ? "Новый провайдер" : page == "updates" ? "Обновления" :
             page == "access" ? "Ключ для /models" : page == "catalog" ? "Каталог моделей" : "Модели";
         Show(Editor, show); Show(Save, show); Show(Get<DockPanel>("FormHeading"), !list);
         Show(Get<Grid>("ListHeading"), list);
-        Get<Grid>("Header").Margin = new Thickness(6,6,6,list ? 6 : 5);
+        LayoutPage(list);
         Show(Refresh, list || page == "updates");
-        Show(Get<StackPanel>("Chooser"), list); Show(Get<StackPanel>("Footer"), list);
+        Show(Get<StackPanel>("Chooser"), list);
         Show(Get<StackPanel>("Updates"), page == "updates");
         ChatPage(page);
         ModelPage(page);
@@ -183,6 +202,7 @@ internal sealed partial class MenuView
         if (frame.op == "open") {
             Reset();
             viewId = frame.viewId; actionId = 0;
+            ApplyLayout(frame.layout == "compact");
             Page(frame.form ? "add" : "list");
         }
         if (frame.op != null && frame.op.StartsWith("chat-", StringComparison.Ordinal)) { ReceiveChat(frame); return; }
@@ -202,7 +222,7 @@ internal sealed partial class MenuView
             if (stale) ChatError("Провайдер изменился. Выберите его заново.");
         }
         if (redraw) RenderRows();
-        if (frame.op == "list" || frame.op == "open" || InUpdates || InModels || Confirming || ChatRunning) return;
+        if (frame.op == "list" || frame.op == "open" || InUpdates || InModels || Confirming || InActions || ChatRunning) return;
         Busy(false);
         switch (frame.op)
         {
@@ -212,7 +232,7 @@ internal sealed partial class MenuView
             case "error":
                 if (!ready) { ready = true; RenderRows(); }
                 Message(frame.message, true);
-                if (!InForm) { Query.Focus(); break; }
+                if (!InForm) { FocusInput(); break; }
                 if (frame.code == "url" || frame.code == "path") Endpoint.Focus();
                 else if (frame.code == "protection") Key.Focus();
                 else Name.Focus();
@@ -222,7 +242,8 @@ internal sealed partial class MenuView
 
     private void RefreshPage()
     {
-        if (busy || InForm || Confirming || asking) return;
+        if (busy || InForm || Confirming || InActions || asking) return;
+        if (OnList && compact && group == "Model") { CheckAll(); return; }
         if (InModels) { CheckModels(); return; }
         if (InUpdates) { if (Refresh.IsEnabled) LoadReleases(); return; }
         Busy(true); Message("Обновление…"); send(new { op = "refresh" });
@@ -249,6 +270,7 @@ internal sealed partial class MenuView
 
     private void OnKey(object sender, KeyEventArgs e)
     {
+        if (compact && OnList && !busy && CompactKey(e.Key)) { e.Handled = true; return; }
         if (e.Key == KeyCode.Escape) {
             if (busy) close();
             else if (InCatalog && !InAccess && modelQuery.Text.Length > 0) { modelQuery.Clear(); modelQuery.Focus(); }
@@ -258,7 +280,7 @@ internal sealed partial class MenuView
             else close();
         }
         else if (busy) return;
-        else if (Confirming) { if (!ChatKeyDown(e.Key, e.IsRepeat)) return; }
+        else if (Confirming || InActions) { if (!ChatKeyDown(e.Key, e.IsRepeat)) return; }
         else if (InForm) {
             if (e.Key != KeyCode.Enter || Keyboard.FocusedElement is Button) return;
             Submit();
@@ -266,7 +288,7 @@ internal sealed partial class MenuView
         else if (e.Key == KeyCode.F5 || (e.Key == KeyCode.R && Keyboard.Modifiers == ModifierKeys.Control)) RefreshPage();
         else if (InModels) { if (!ModelKeyDown(e.Key)) return; }
         else if (InUpdates) return;
-        else if (e.Key == KeyCode.F && Keyboard.Modifiers == ModifierKeys.Control) { Query.Focus(); Query.SelectAll(); }
+        else if (e.Key == KeyCode.F && Keyboard.Modifiers == ModifierKeys.Control) { ShowSearch(true); }
         else if (e.IsRepeat && (e.Key == KeyCode.Enter || e.Key == KeyCode.Space) && FocusManager.GetFocusedElement(Window) is Button) { }
         else if (e.Key == KeyCode.Down || e.Key == KeyCode.Up) {
             var focused = FocusManager.GetFocusedElement(Window);
@@ -279,8 +301,7 @@ internal sealed partial class MenuView
             var row = cursor >= 0 ? filtered[cursor] : filtered.FirstOrDefault(Allowed);
             if (row != null && !e.IsRepeat) {
                 SelectRow(row);
-                if (newTab.IsEnabled) FocusControl(newTab);
-                else FocusControl((Button)Rows.Children[Array.IndexOf(filtered,row)]);
+                if (!compact) FocusControl(newTab.IsEnabled ? newTab : (Button)Rows.Children[Array.IndexOf(filtered,row)]);
             }
         }
         else return;

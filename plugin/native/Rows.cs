@@ -61,7 +61,7 @@ internal sealed partial class MenuView
         string[] shapes = {"provider", "box", "light", "north", "atlas", "plug", "boreal"};
         int index = 0;
         foreach (char c in row.id) index = (index * 33 + c) % shapes.Length;
-        return Glyph(shapes[index], "Ink");
+        return Glyph(shapes[index], compact ? "Muted" : "Ink");
     }
 
     private bool Allowed(ProviderRow row) { return !row.blocked && (editable || row.active); }
@@ -71,21 +71,26 @@ internal sealed partial class MenuView
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MaxWidth = 142 });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MaxWidth = compact ? 105 : 142 });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
-        grid.Children.Add(ProviderIcon(row));
-        var name = new TextBlock { Text = row.name, FontWeight = FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(8,0,14,0) };
-        var address = new TextBlock { Text = row.detail, Foreground = Ink(row.blocked ? "Problem" : "Muted"), FontSize = 11,
+        grid.Children.Add(compact && row.active && !row.blocked ? Glyph("tick","Ink") : ProviderIcon(row));
+        var name = new TextBlock { Text = row.name, FontWeight = compact && !row.active ? FontWeights.Normal : FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(8,0,compact ? 8 : 14,0) };
+        string detail = compact && !row.blocked && Query.Text.Length == 0 ? (row.active ? "По умолчанию" : "") : row.detail;
+        var address = new TextBlock { Text = detail, Foreground = Ink(row.blocked ? "Problem" : "Muted"), FontSize = 11,
             VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        var marker = Glyph(row.blocked ? "warning" : row.active ? "tick" : "down", row.blocked ? "Problem" : row.active ? "Ink" : "Muted");
+        var marker = Glyph(row.blocked ? "warning" : compact ? "right" : row.active ? "tick" : "down",
+            row.blocked ? "Problem" : row.active && !compact ? "Ink" : "Muted");
         marker.HorizontalAlignment = HorizontalAlignment.Right;
-        if (row.active) marker.StrokeThickness = 1.9;
+        if (row.active && !compact) marker.StrokeThickness = 1.9;
+        if (compact) marker.Opacity = .76;
         Grid.SetColumn(name, 1); Grid.SetColumn(address, 2); Grid.SetColumn(marker, 3);
         grid.Children.Add(name); grid.Children.Add(address); grid.Children.Add(marker);
         var button = new Button {
             Style = (Style)Window.Resources["Row"], Content = grid, DataContext = row,
-            IsEnabled = Allowed(row), ToolTip = row.name + "\n" + row.detail + (Allowed(row) ? "\nПоказать действия ниже" : "")
+            Height = compact ? 30 : 31, Padding = new Thickness(compact ? 8 : 9,0,compact ? 8 : 9,0),
+            IsEnabled = Allowed(row), ToolTip = row.name + "\n" + row.detail +
+                (Allowed(row) ? compact ? "\nВыбрать действие" : "\nПоказать действия ниже" : "")
         };
         ToolTipService.SetShowOnDisabled(button,true);
         AutomationProperties.SetName(button, row.name + (row.active ? ", по умолчанию" : "") + ", " + row.detail);
@@ -109,9 +114,9 @@ internal sealed partial class MenuView
         for (int i=0; i<Rows.Children.Count; i++) {
             var button = (Button)Rows.Children[i];
             var row = filtered[i];
-            bool selected = target != null && row.id == target.id;
+            bool selected = !compact && target != null && row.id == target.id;
             button.Tag = i == cursor ? "cursor" : selected ? "selected" : "";
-            Show(((Grid)button.Content).Children[3], row.active || row.blocked || selected);
+            Show(((Grid)button.Content).Children[3], compact ? Allowed(row) || row.blocked : row.active || row.blocked || selected);
             AutomationProperties.SetItemStatus(button, selected ? "Получатель действий" : "");
         }
     }
@@ -119,6 +124,7 @@ internal sealed partial class MenuView
     private void SyncSelection()
     {
         if (!OnList || busy) return;
+        if (compact) { PaintSelection(); return; }
         var row = filtered.FirstOrDefault(p => p.id == selectedId && Allowed(p)) ??
             filtered.FirstOrDefault(p => p.active && Allowed(p)) ?? filtered.FirstOrDefault(Allowed);
         if (row == null || requireChoice) {
@@ -149,7 +155,8 @@ internal sealed partial class MenuView
         }).ToArray();
         // The popup is bottom-aligned. Keep its search box under the pointer
         // even when a keystroke reduces the list to one match or none.
-        Scroller.Height = Math.Max(1, Math.Min(6, all.Length)) * 31;
+        Scroller.Height = Math.Max(1, Math.Min(6, all.Length)) * (compact ? 30 : 31);
+        Get<TextBlock>("CatalogCount").Text = all.Length.ToString();
         var focused = FocusManager.GetFocusedElement(Window) as Button;
         var previous = focused == null ? null : focused.DataContext as ProviderRow;
         Rows.Children.Clear();
@@ -157,7 +164,7 @@ internal sealed partial class MenuView
         cursor = Array.FindIndex(filtered, p => p.id == previousId);
         if (previous != null) {
             int index = Array.FindIndex(filtered, p => p.id == previous.id && Allowed(p));
-            FocusControl(index < 0 ? (Control)Query : (Button)Rows.Children[index]);
+            if (index < 0) FocusInput(); else FocusControl((Button)Rows.Children[index]);
         }
         var current = all.FirstOrDefault(p => p.active);
         var label = Get<TextBlock>("DefaultName");
@@ -170,7 +177,8 @@ internal sealed partial class MenuView
         if (ready && !editable) SelectNew.IsChecked = false;
         Show(Clear, Query.Text.Length != 0);
         Show(QueryHint, Query.Text.Length == 0);
-        Show(Get<TextBlock>("Shortcut"), Query.Text.Length == 0);
+        Show(Get<TextBlock>("Shortcut"), !compact && Query.Text.Length == 0);
+        QueryHint.Margin = new Thickness(32,0,compact ? 6 : 46,0);
         SyncSelection();
         if (cursor >= 0) ((Button)Rows.Children[cursor]).BringIntoView();
     }

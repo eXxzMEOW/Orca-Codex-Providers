@@ -64,10 +64,7 @@ internal sealed partial class MenuView
         modelRows = Get<StackPanel>("ModelRows"); modelScroll = Get<ScrollViewer>("ModelScroll");
         autoPoll = Get<CheckBox>("AutoPoll"); minutes = Get<TextBox>("Minutes");
         modelQuery = Get<TextBox>("ModelQuery"); modelKey = Get<PasswordBox>("ModelKey");
-        Get<Button>("OpenModels").Click += delegate {
-            history = monitor != null && monitor.unread > 0;
-            modelScroll.ScrollToTop(); Page("models");
-        };
+        Get<Button>("OpenModels").Click += delegate { OpenModels(monitor != null && monitor.unread > 0); };
         Get<Button>("Catalogs").Click += delegate { SwitchTab(false); };
         Get<Button>("Changes").Click += delegate { SwitchTab(true); };
         Get<Button>("MarkRead").Click += delegate {
@@ -86,11 +83,20 @@ internal sealed partial class MenuView
         modelKey.PasswordChanged += delegate { ResetRemoval(); };
     }
 
+    private void OpenModels(bool changes)
+    {
+        history = changes;
+        modelScroll.ScrollToTop(); Page("models");
+    }
+
     private void ResetModels()
     {
         monitor = null; catalogId = inputError = null; history = false;
         modelKey.Clear(); modelQuery.Clear(); modelRows.Children.Clear();
         Get<TextBlock>("ModelNames").Text = Get<TextBlock>("MonitorBadge").Text = "";
+        Get<TextBlock>("CompactBadge").Text = Get<TextBlock>("ChangeCount").Text = Get<TextBlock>("CompactInterval").Text = "";
+        Show(Get<FrameworkElement>("CompactDot"),false);
+        Get<Button>("CheckAll").IsEnabled = false;
         Show(Get<FrameworkElement>("UnreadDot"),false); Show(Get<FrameworkElement>("PauseIcon"),false);
     }
 
@@ -197,6 +203,14 @@ internal sealed partial class MenuView
         var models = Get<Button>("OpenModels");
         models.ToolTip = "Модели и уведомления" + (status.Length > 0 ? "\n" + status : "");
         AutomationProperties.SetItemStatus(models,status);
+        var summary = Get<TextBlock>("CompactBadge");
+        summary.Text = status; summary.Foreground = Ink(next.unread > 0 ? "Accent" : "Muted");
+        modelGroup.ToolTip = models.ToolTip;
+        Show(Get<FrameworkElement>("CompactDot"),next.unread > 0);
+        Get<TextBlock>("ChangeCount").Text = badge.Text;
+        Get<TextBlock>("CompactInterval").Text = next.enabled ? next.minutes + " мин" : "Пауза";
+        Get<Button>("CheckAll").IsEnabled = !next.checking;
+        Remeasure(summary); Remeasure(badge);
         if (!InModels) return;
         if (InCatalog && (CurrentCatalog == null || (InAccess && CurrentCatalog.source != "http"))) {
             inputError = "Провайдер изменился. Откройте каталог заново.";
@@ -211,7 +225,7 @@ internal sealed partial class MenuView
         var notice = Get<TextBlock>("PollNotice");
         notice.Text = inputError ?? (monitor == null ? "Загружаем настройки…" : monitor.message);
         Show(notice, !String.IsNullOrEmpty(notice.Text));
-        Get<Grid>("MonitorSettings").IsEnabled = monitor != null;
+        Get<WrapPanel>("MonitorSettings").IsEnabled = monitor != null;
         Get<Button>("CheckNow").IsEnabled = monitor != null && !monitor.checking;
         if (monitor == null) return;
         Get<TextBlock>("PollTime").Text = monitor.checking ? "Проверяем модели…" :
