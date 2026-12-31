@@ -1,9 +1,9 @@
 using System;
-using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
@@ -27,21 +27,22 @@ internal sealed partial class MenuView
     }
 
     private Brush Ink(string key) { return (Brush)Window.Resources[key]; }
-    private bool dark;
-    internal void Theme(bool isDark)
+    private string selectedId;
+    private bool requireChoice;
+
+    internal void Theme(bool dark)
     {
-        dark = isDark;
         string[] keys = {"Paper","Edge","Line","Field","Ink","Muted","Quiet","Focus","Hover","Active","Accent","Action","OnAction","Problem"};
         string[] values = dark ? new[] {
-            "#15181D","#373C44","#2C323A","#0F1216","#F0F2F5","#A0ABB9","#8E99A9",
-            "#528FCB","#252B33","#182D29","#68DBAF","#78DBB8","#0A2B23","#FFAD92"
+            "#171717","#2C2C2C","#2F2F2F","#242424","#F0F0F0","#ACACAC","#ACACAC",
+            "#92BDFF","#383838","#2B2B2B","#83E1BB","#E5E5E5","#171717","#FF9F95"
         } : new[] {
-            "#FFFFFF","#D3D9E1","#DFE4EA","#F8FAFC","#19222E","#58667A","#657184",
-            "#3274B7","#F0F4F8","#E8F7F1","#087553","#107455","#FFFFFF","#B03626"
+            "#FFFFFF","#EDEDED","#EDEDED","#F7F7F8","#0A0A0A","#696969","#696969",
+            "#2868C5","#EBEBEB","#F5F5F5","#166A51","#171717","#FAFAFA","#A63232"
         };
         for (int i = 0; i < keys.Length; i++) Window.Resources[keys[i]] = ColorBrush(values[i]);
         foreach (var button in new[] { Save, Get<Button>("Install"), Get<Button>("SaveModelKey"), Get<Button>("ChatAccept") })
-            button.Resources["Hover"] = ColorBrush(dark ? "#99EACF" : "#0B644B");
+            button.Resources["Hover"] = ColorBrush(dark ? "#CACACA" : "#353535");
         foreach (Control input in new Control[] {Query, Name, Endpoint, Key, Get<TextBox>("Minutes"), Get<TextBox>("ModelQuery"), Get<PasswordBox>("ModelKey")})
         {
             if (input is TextBox) ((TextBox)input).CaretBrush = Ink("Ink");
@@ -49,60 +50,88 @@ internal sealed partial class MenuView
         }
     }
 
-    private Border Tile(ProviderRow row)
+    private Path Glyph(string id, string ink = "Muted")
     {
-        int index = 0;
-        foreach (char c in row.id) index = (index * 31 + c) % 5;
-        string initial = StringInfo.GetNextTextElement(row.name).ToUpperInvariant();
-        if (row.id == "xingchi") { initial = "X"; index = 0; }
-        if (row.id == "agentrouter") { initial = "AR"; index = 1; }
-        if (row.id == "openai") { initial = "O"; index = 2; }
-        string[] background = dark ? new[] {"#22443C","#342E51","#2D333C","#213950","#493427"}
-                                   : new[] {"#CEEFE2","#EDE7FC","#E9EDF2","#E1F0FF","#FDE9D7"};
-        string[] foreground = dark ? new[] {"#83E7C0","#C3ABFF","#DCE2E9","#95C8FF","#FFBE8A"}
-                                   : new[] {"#076B4D","#6940AE","#384655","#1F609C","#964D19"};
-        return new Border {
-            Background = ColorBrush(background[index]), Width = 26, Height = 26,
-            CornerRadius = new CornerRadius(7), VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock {Text = initial, FontSize = initial.Length == 1 ? 14 : 11,
-                FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center, Foreground = ColorBrush(foreground[index])}
-        };
+        return new Path { Style = (Style)Window.Resources["Glyph"], Data = (Geometry)Window.Resources[id], Stroke = Ink(ink) };
     }
+
+    // Use the stable provider ID, never the row index, so filtering does not change the icon.
+    private Path ProviderIcon(ProviderRow row)
+    {
+        string[] shapes = {"provider", "box", "light", "north", "atlas", "plug", "boreal"};
+        int index = 0;
+        foreach (char c in row.id) index = (index * 33 + c) % shapes.Length;
+        return Glyph(shapes[index], "Ink");
+    }
+
+    private bool Allowed(ProviderRow row) { return !row.blocked && (editable || row.active); }
 
     private Button MakeRow(ProviderRow row)
     {
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition {Width = GridLength.Auto});
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
-        grid.ColumnDefinitions.Add(new ColumnDefinition {Width = new GridLength(22)});
-        grid.Children.Add(Tile(row));
-        var text = new StackPanel {Margin = new Thickness(11,0,7,0), VerticalAlignment = VerticalAlignment.Center};
-        text.Children.Add(new TextBlock {Text = row.name, Foreground = Ink("Ink"), FontSize = 13,
-            FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis});
-        text.Children.Add(new TextBlock {Text = row.detail, Foreground = Ink(row.blocked ? "Problem" : "Muted"), FontSize = 11.5,
-            TextTrimming = TextTrimming.CharacterEllipsis});
-        Grid.SetColumn(text, 1);
-        grid.Children.Add(text);
-        if (row.active || row.blocked || editable)
-        {
-            var icon = new Path {
-                Data = Geometry.Parse(row.blocked ? "M8,2 L8,10 M8,14 L8,14.1" : row.active ? "M2,8 L6.3,12.2 L14,3.8" : "M6,3.5 L10.5,8 L6,12.5"),
-                Stroke = Ink(row.blocked ? "Problem" : row.active ? "Accent" : "Muted"), StrokeThickness = row.active || row.blocked ? 2 : 1.5,
-                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
-                Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
-            };
-            Grid.SetColumn(icon, 2);
-            grid.Children.Add(icon);
-        }
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MaxWidth = 142 });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
+        grid.Children.Add(ProviderIcon(row));
+        var name = new TextBlock { Text = row.name, FontWeight = FontWeights.Medium, VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(8,0,14,0) };
+        var address = new TextBlock { Text = row.detail, Foreground = Ink(row.blocked ? "Problem" : "Muted"), FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        var marker = Glyph(row.blocked ? "warning" : row.active ? "tick" : "down", row.blocked ? "Problem" : row.active ? "Ink" : "Muted");
+        marker.HorizontalAlignment = HorizontalAlignment.Right;
+        if (row.active) marker.StrokeThickness = 1.9;
+        Grid.SetColumn(name, 1); Grid.SetColumn(address, 2); Grid.SetColumn(marker, 3);
+        grid.Children.Add(name); grid.Children.Add(address); grid.Children.Add(marker);
         var button = new Button {
             Style = (Style)Window.Resources["Row"], Content = grid, DataContext = row,
-            IsEnabled = !row.blocked && (editable || row.active), Tag = row.active ? "active" : "",
-            ToolTip = row.name + "\n" + row.detail + (row.blocked ? "" : "\nВыбрать действие")
+            IsEnabled = Allowed(row), ToolTip = row.name + "\n" + row.detail + (Allowed(row) ? "\nПоказать действия ниже" : "")
         };
+        ToolTipService.SetShowOnDisabled(button,true);
         AutomationProperties.SetName(button, row.name + (row.active ? ", по умолчанию" : "") + ", " + row.detail);
-        button.Click += delegate { if (button.IsEnabled) InspectChat(row); };
+        button.Click += delegate { if (button.IsEnabled) SelectRow(row); };
         return button;
+    }
+
+    private void SelectRow(ProviderRow row)
+    {
+        if (busy || !Allowed(row)) return;
+        requireChoice = false;
+        selectedId = row.id;
+        cursor = -1;
+        Message(null);
+        if (target == null || target.id != row.id || (inspected != null && !inspected.canContinue)) InspectChat(row);
+        PaintSelection();
+    }
+
+    private void PaintSelection()
+    {
+        for (int i=0; i<Rows.Children.Count; i++) {
+            var button = (Button)Rows.Children[i];
+            var row = filtered[i];
+            bool selected = target != null && row.id == target.id;
+            button.Tag = i == cursor ? "cursor" : selected ? "selected" : "";
+            Show(((Grid)button.Content).Children[3], row.active || row.blocked || selected);
+            AutomationProperties.SetItemStatus(button, selected ? "Получатель действий" : "");
+        }
+    }
+
+    private void SyncSelection()
+    {
+        if (!OnList || busy) return;
+        var row = filtered.FirstOrDefault(p => p.id == selectedId && Allowed(p)) ??
+            filtered.FirstOrDefault(p => p.active && Allowed(p)) ?? filtered.FirstOrDefault(Allowed);
+        if (row == null || requireChoice) {
+            if (target != null) LeaveChat();
+            Show(Get<StackPanel>("ChatActions"), false);
+            var prompt = Get<TextBlock>("ChoosePrompt");
+            prompt.Text = !ready ? "Действия будут доступны после загрузки" : "Выберите доступного провайдера";
+            Show(prompt, true);
+        } else if (target == null || target.id != row.id) {
+            selectedId = row.id;
+            InspectChat(row);
+        }
+        PaintSelection();
     }
 
     private static string Fold(string value)
@@ -120,11 +149,20 @@ internal sealed partial class MenuView
         }).ToArray();
         // The popup is bottom-aligned. Keep its search box under the pointer
         // even when a keystroke reduces the list to one match or none.
-        Scroller.Height = Math.Max(1, Math.Min(6, all.Length)) * 48;
+        Scroller.Height = Math.Max(1, Math.Min(6, all.Length)) * 31;
+        var focused = FocusManager.GetFocusedElement(Window) as Button;
+        var previous = focused == null ? null : focused.DataContext as ProviderRow;
         Rows.Children.Clear();
         foreach (ProviderRow row in filtered) Rows.Children.Add(MakeRow(row));
         cursor = Array.FindIndex(filtered, p => p.id == previousId);
-        if (cursor >= 0) Highlight(cursor);
+        if (previous != null) {
+            int index = Array.FindIndex(filtered, p => p.id == previous.id && Allowed(p));
+            FocusControl(index < 0 ? (Control)Query : (Button)Rows.Children[index]);
+        }
+        var current = all.FirstOrDefault(p => p.active);
+        var label = Get<TextBlock>("DefaultName");
+        label.ToolTip = label.Text = current == null ? "—" : current.name;
+        Remeasure(label);
         Empty.Text = !ready ? "Загрузка…" : all.Length == 0 ? "Список недоступен" : "Ничего не найдено";
         Show(Empty, filtered.Length == 0);
         Show(Locked, ready && all.Length > 0 && !editable);
@@ -132,17 +170,16 @@ internal sealed partial class MenuView
         if (ready && !editable) SelectNew.IsChecked = false;
         Show(Clear, Query.Text.Length != 0);
         Show(QueryHint, Query.Text.Length == 0);
+        Show(Get<TextBlock>("Shortcut"), Query.Text.Length == 0);
+        SyncSelection();
+        if (cursor >= 0) ((Button)Rows.Children[cursor]).BringIntoView();
     }
 
     private void Highlight(int next)
     {
-        if (cursor >= 0 && cursor < filtered.Length)
-            ((Button)Rows.Children[cursor]).Tag = filtered[cursor].active ? "active" : "";
         cursor = next;
-        if (next < 0) return;
-        var button = (Button)Rows.Children[next];
-        button.Tag = "cursor";
-        button.BringIntoView();
+        PaintSelection();
+        ((Button)Rows.Children[next]).BringIntoView();
     }
 
     private void MoveCursor(int direction)

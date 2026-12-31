@@ -91,6 +91,7 @@ internal sealed partial class MenuView
         monitor = null; catalogId = inputError = null; history = false;
         modelKey.Clear(); modelQuery.Clear(); modelRows.Children.Clear();
         Get<TextBlock>("ModelNames").Text = Get<TextBlock>("MonitorBadge").Text = "";
+        Show(Get<FrameworkElement>("UnreadDot"),false); Show(Get<FrameworkElement>("PauseIcon"),false);
     }
 
     private void ModelPage(string page)
@@ -188,9 +189,14 @@ internal sealed partial class MenuView
         monitor = next;
         var badge = Get<TextBlock>("MonitorBadge");
         int errors = next.rows.Count(row => !String.IsNullOrEmpty(row.error));
-        badge.Text = next.unread > 0 ? "Изменения · " + next.unread : next.checking ? "Проверка…" :
+        string status = next.unread > 0 ? "Изменения · " + next.unread : next.checking ? "Проверка…" :
             !next.enabled ? "Пауза" : !String.IsNullOrEmpty(next.message) ? "Ошибка" : errors > 0 ? "Ошибок · " + errors : "";
-        badge.Foreground = Ink(next.unread > 0 ? "Accent" : "Muted");
+        badge.Text = next.unread > 0 ? (next.unread > 99 ? "99+" : next.unread.ToString()) : "";
+        Show(Get<FrameworkElement>("UnreadDot"), next.unread > 0);
+        Show(Get<FrameworkElement>("PauseIcon"), !next.enabled && next.unread == 0);
+        var models = Get<Button>("OpenModels");
+        models.ToolTip = "Модели и уведомления" + (status.Length > 0 ? "\n" + status : "");
+        AutomationProperties.SetItemStatus(models,status);
         if (!InModels) return;
         if (InCatalog && (CurrentCatalog == null || (InAccess && CurrentCatalog.source != "http"))) {
             inputError = "Провайдер изменился. Откройте каталог заново.";

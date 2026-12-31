@@ -23,11 +23,11 @@ internal sealed partial class MenuView
     private ChatInfo inspected;
     private long viewId, actionId;
     private string challenge;
-    private bool asking;
+    private bool asking, running;
     private Button useDefault, newTab, newWindow, continueChat, cancel, accept;
     private bool Confirming { get { return Get<StackPanel>("ChatConfirmation").Visibility == Visibility.Visible; } }
-    internal bool InChat { get { return Confirming || Get<StackPanel>("ChatActions").Visibility == Visibility.Visible; } }
-    internal bool ChatRunning { get { return InChat && busy; } }
+    internal bool InChat { get { return target != null; } }
+    internal bool ChatRunning { get { return running; } }
 
     private void InitChats()
     {
@@ -44,13 +44,16 @@ internal sealed partial class MenuView
         cancel.Click += delegate { if (Confirming && !busy) GoBack(); };
         accept.Click += delegate { RunChat(accept, "continue"); };
         // A double click on a provider must not trigger the button that replaces it.
-        Window.PreviewMouseLeftButtonDown += (s,e) => { if (InChat && e.ClickCount > 1) e.Handled = true; };
+        Window.PreviewMouseLeftButtonDown += (s,e) => { if (e.ClickCount > 1 && (Confirming || Get<StackPanel>("ChatActions").IsMouseOver)) e.Handled = true; };
     }
 
     private void ClearChat()
     {
         target = null; inspected = null; challenge = null; asking = false;
-        Get<ContentControl>("ChatTile").Content = null;
+        running = false;
+        continueChat.ToolTip = null;
+        useDefault.IsEnabled = newTab.IsEnabled = newWindow.IsEnabled = continueChat.IsEnabled = false;
+        Show(Get<StackPanel>("ChatActions"), false);
         foreach (var id in new[] {"ChatName","ChatAddress","ChatProject","ChatCurrent","ChatHint",
                                   "TransferProject","TransferChat","TransferFrom","TransferTo"}) {
             var label = Get<TextBlock>(id);
@@ -66,7 +69,9 @@ internal sealed partial class MenuView
 
     private void ChatPage(string page)
     {
-        Show(Get<StackPanel>("ChatActions"), page == "actions");
+        Show(Get<StackPanel>("Quick"), page == "list");
+        Show(Get<StackPanel>("ChatActions"), page == "list" && InChat);
+        Show(Get<TextBlock>("ChoosePrompt"), !InChat);
         Show(Get<StackPanel>("ChatConfirmation"), page == "confirm");
         Back.ToolTip = Confirming ? "К действиям" : "К списку";
         AutomationProperties.SetName(Back, (string)Back.ToolTip);
@@ -75,26 +80,33 @@ internal sealed partial class MenuView
     private void InspectChat(ProviderRow row)
     {
         if (busy || row.blocked || (!editable && !row.active)) return;
+        if (target != null) LeaveChat();
         target = row; actionId++;
-        Get<ContentControl>("ChatTile").Content = Tile(row);
-        var name = Get<TextBlock>("ChatName"); name.ToolTip = name.Text = row.name;
-        var address = Get<TextBlock>("ChatAddress"); address.ToolTip = address.Text = row.detail;
-        useDefault.Content = row.active ? "Уже выбран по умолчанию" : "Выбрать по умолчанию";
-        useDefault.ToolTip = "Для новых чатов с общими настройками Codex";
+        string full = row.name + " · " + row.detail;
+        var name = Get<TextBlock>("ChatName"); name.ToolTip = full; name.Text = row.name;
+        var address = Get<TextBlock>("ChatAddress"); address.Text = full;
+        bool longName = row.name.Length > 21 || row.detail.Length > 23;
+        Show(address,longName); Show(name,!longName);
+        var label = Get<TextBlock>("DefaultAction");
+        label.Text = row.active ? "Уже выбран по умолчанию" : "Выбрать по умолчанию";
+        AutomationProperties.SetName(useDefault, label.Text);
+        Show(Get<TextBlock>("DefaultHint"), !row.active);
         useDefault.IsEnabled = editable && !row.active;
         newTab.IsEnabled = newWindow.IsEnabled = continueChat.IsEnabled = false;
         cancel.IsEnabled = accept.IsEnabled = true;
-        Get<TextBlock>("ChatProject").Text = "Проверяем проект и вкладку…";
+        Get<TextBlock>("ChatProject").Text = "Проверяем…";
         Show(Get<TextBlock>("ChatCurrent"), false); Show(Get<TextBlock>("ChatHint"), false);
-        Page("actions");
+        Show(Get<StackPanel>("ChatActions"), true);
+        Show(Get<TextBlock>("ChoosePrompt"), false);
+        Remeasure(name); Remeasure(address); Remeasure(label);
         send(new {op="chat-inspect", viewId, actionId, id=row.id, revision=row.revision});
     }
 
     private void RunChat(Button button, string action)
     {
-        if (busy || !InChat || target == null || !button.IsEnabled || asking ||
+        if (busy || !InChat || !button.IsEnabled || asking ||
             Confirming != (action == "continue") || (Confirming && String.IsNullOrEmpty(challenge))) return;
-        Busy(true);
+        running = true; Busy(true);
         useDefault.IsEnabled = newTab.IsEnabled = newWindow.IsEnabled = continueChat.IsEnabled = false;
         cancel.IsEnabled = accept.IsEnabled = false;
         Message(action == "default" ? "Меняем общий выбор…" : "Открываем чат…");
@@ -104,7 +116,8 @@ internal sealed partial class MenuView
 
     private void ChatError(string message)
     {
-        Busy(false); LeaveChat(); Page("list"); Message(message, true);
+        Busy(false); LeaveChat(); requireChoice = true;
+        Page("list"); Message(message, true);
     }
 
     private static bool HasSource(ChatInfo info)
@@ -115,10 +128,10 @@ internal sealed partial class MenuView
 
     private void ReceiveChat(Frame frame)
     {
-        if (!InChat || target == null || frame.viewId != viewId || frame.actionId != actionId) return;
+        if (!InChat || frame.viewId != viewId || frame.actionId != actionId) return;
         if (frame.op == "chat-error") { ChatError(frame.message); return; }
-        if (frame.op == "chat-done") { if (busy) { ClearChat(); close(); } return; }
-        if (busy || Confirming) return;
+        if (frame.op == "chat-done") { if (ChatRunning) { ClearChat(); close(); } return; }
+        if (ChatRunning || Confirming) return;
         var info = frame.info;
         if (frame.op == "chat-confirm" && asking) {
             if (String.IsNullOrWhiteSpace(frame.challenge) || !HasSource(info) || !HasSource(inspected) ||
@@ -135,38 +148,40 @@ internal sealed partial class MenuView
         if (frame.op != "chat-info" || asking || info == null) return;
         inspected = info;
         var project = Get<TextBlock>("ChatProject");
-        project.ToolTip = project.Text = String.IsNullOrEmpty(info.project) ? "Чаты в Orca" : "Проект · " + info.project;
+        project.Text = String.IsNullOrEmpty(info.project) ? "Чаты в Orca" : info.project;
+        project.ToolTip = "Проект · " + project.Text;
         newTab.IsEnabled = newWindow.IsEnabled = info.canStart;
         continueChat.IsEnabled = HasSource(info);
         var current = Get<TextBlock>("ChatCurrent");
-        current.Text = "В этой вкладке · " + info.source;
+        string source = info.source ?? "";
+        int separator = source.LastIndexOf(" · ",StringComparison.Ordinal);
+        current.Text = "Из " + (separator > 0 ? source.Substring(0,separator) : source);
+        continueChat.ToolTip = String.IsNullOrEmpty(source) ? info.reason : "В этой вкладке · " + source;
+        ToolTipService.SetShowOnDisabled(continueChat,true);
         Show(current, !String.IsNullOrEmpty(info.source));
         var hint = Get<TextBlock>("ChatHint");
         hint.Text = String.Join(" ",new[] {info.startReason,info.reason}.Where(x=>!String.IsNullOrEmpty(x)).Distinct());
         Show(hint, hint.Text.Length > 0);
-        Remeasure(hint);
+        Remeasure(project); Remeasure(current); Remeasure(hint);
     }
 
     private void FocusChat()
     {
         // Never put focus on the action that confirms a transfer of history.
-        var first = Confirming ? cancel : Back;
-        FocusManager.SetFocusedElement(Window, first);
-        if (Window.IsActive) Keyboard.Focus(first);
+        FocusControl(Confirming ? cancel : Back);
     }
 
     private bool ChatKeyDown(KeyCode key, bool repeat)
     {
         if (repeat && (key == KeyCode.Enter || key == KeyCode.Space)) return true;
         if (key != KeyCode.Down && key != KeyCode.Up) return false;
-        var actions = Confirming ? new[] {cancel,accept} : new[] {useDefault,newTab,newWindow,continueChat};
+        var actions = Confirming ? new[] {cancel,accept} : new[] {newTab,newWindow,continueChat,useDefault};
         var choices = actions.Where(b=>b.IsEnabled).ToArray();
         if (choices.Length == 0) return true;
         int i = Array.FindIndex(choices, b=>b == FocusManager.GetFocusedElement(Window));
         if (i < 0) i = key == KeyCode.Down ? -1 : 0;
         var next = choices[(i + choices.Length + (key == KeyCode.Down ? 1 : -1)) % choices.Length];
-        FocusManager.SetFocusedElement(Window, next);
-        if (Window.IsActive) Keyboard.Focus(next);
+        FocusControl(next);
         next.BringIntoView(); return true;
     }
 }

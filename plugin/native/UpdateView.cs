@@ -19,7 +19,7 @@ internal sealed partial class MenuView
     {
         releaseRows = Get<StackPanel>("ReleaseRows");
         install = Get<Button>("Install");
-        Get<TextBlock>("VersionLabel").Text = "v" + Releases.Current;
+        Get<Button>("OpenUpdates").ToolTip = "Обновления плагина · v" + Releases.Current;
         Get<TextBlock>("VersionInfo").Text = "Установлена v" + Releases.Current + "   ·   GitHub Releases";
         Get<Button>("OpenUpdates").Click += delegate { Page("updates"); };
         install.Click += delegate { InstallSelected(); };

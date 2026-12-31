@@ -40,6 +40,7 @@ internal sealed partial class MenuView
     private ProviderRow[] all = new ProviderRow[0], filtered = new ProviderRow[0];
     private int cursor = -1;
     private bool ready, editable, busy;
+    private bool OnList { get { return Get<StackPanel>("Chooser").Visibility == Visibility.Visible; } }
     internal bool InForm { get { return Editor.Visibility == Visibility.Visible; } }
     private T Get<T>(string id) where T : FrameworkElement { return (T)Window.FindName(id); }
     private static void Show(UIElement control, bool show) { control.Visibility = show ? Visibility.Visible : Visibility.Collapsed; }
@@ -61,6 +62,7 @@ internal sealed partial class MenuView
         close = hide;
         using (var xaml = Assembly.GetExecutingAssembly().GetManifestResourceStream("Menu.xaml"))
             Window = (Window)XamlReader.Load(xaml);
+        Window.FontFamily = new FontFamily(new Uri("pack://application:,,,/"), "./fonts/#Geist, Segoe UI");
         Query = Get<TextBox>("Query"); Name = Get<TextBox>("ProviderName"); Endpoint = Get<TextBox>("Endpoint");
         Key = Get<PasswordBox>("ApiKey"); SelectNew = Get<CheckBox>("SelectNew");
         Refresh = Get<Button>("Refresh"); Add = Get<Button>("Add"); Clear = Get<Button>("Clear");
@@ -92,9 +94,11 @@ internal sealed partial class MenuView
     {
         clearMessage.Stop();
         var subtitle = Get<TextBlock>("Subtitle");
-        bool summary = !String.IsNullOrEmpty(text) && !error && !InForm && !InChat;
-        subtitle.Text = summary ? text : "По умолчанию для новых чатов";
+        bool summary = !String.IsNullOrEmpty(text) && !error && OnList;
+        Show(Get<TextBlock>("DefaultName"),!summary);
+        subtitle.Text = summary ? text : "Для новых чатов";
         subtitle.Foreground = Ink(summary ? "Accent" : "Muted");
+        Remeasure(subtitle);
         Notice.Text = summary ? "" : text ?? "";
         Show(Notice, !String.IsNullOrEmpty(Notice.Text));
         Notice.Foreground = Ink(error ? "Problem" : "Accent");
@@ -105,6 +109,9 @@ internal sealed partial class MenuView
     private void Busy(bool on)
     {
         busy = on;
+        Query.IsReadOnly = on;
+        Clear.IsEnabled = !on;
+        Get<StackPanel>("Quick").IsEnabled = !on;
         Refresh.IsEnabled = Rows.IsEnabled = Editor.IsEnabled = Save.IsEnabled = Add.IsEnabled = Back.IsEnabled = !on;
         Get<Button>("OpenUpdates").IsEnabled = Get<Button>("OpenModels").IsEnabled = !on;
         Save.Content = on ? "Сохранение…" : "Добавить";
@@ -118,29 +125,29 @@ internal sealed partial class MenuView
         Busy(false);
         Message(null);
         Key.Clear(); Name.Clear(); Endpoint.Clear(); SelectNew.IsChecked = false;
-        cursor = -1;
+        all = filtered = new ProviderRow[0]; Rows.Children.Clear(); ready = editable = false;
+        cursor = -1; selectedId = null; requireChoice = false;
         Get<ScrollViewer>("Viewport").ScrollToTop();
         Query.Clear(); Scroller.ScrollToTop();
     }
 
+    private void FocusControl(Control control)
+    {
+        FocusManager.SetFocusedElement(Window, control);
+        if (Window.IsActive) Keyboard.Focus(control);
+    }
+
     internal void FocusInput()
     {
-        if (InChat) { FocusChat(); return; }
+        if (Confirming) { FocusChat(); return; }
         if (InModels) { FocusModels(); return; }
-        if (InUpdates) { Back.Focus(); return; }
-        var box = InForm ? Name : Query;
-        FocusManager.SetFocusedElement(Window, box);
-        if (Window.IsActive) Keyboard.Focus(box);
+        if (InUpdates) { FocusControl(Back); return; }
+        FocusControl(InForm ? Name : Query);
     }
 
     private void GoBack()
     {
-        if (InChat) {
-            var row = target;
-            bool returnToActions = Confirming;
-            LeaveChat();
-            if (returnToActions && row != null) InspectChat(row); else Page("list");
-        }
+        if (Confirming) { LeaveChat(); Page("list"); }
         else if (InAccess) Page("catalog");
         else if (InCatalog) Page("models");
         else Page("list");
@@ -150,19 +157,23 @@ internal sealed partial class MenuView
     {
         StopUpdates();
         bool show = page == "add", list = page == "list";
+        if (target != null && page != "confirm" && !list) LeaveChat();
         Get<ScrollViewer>("Viewport").ScrollToTop();
         Message(null);
         if (!show) { Key.Clear(); Name.Clear(); Endpoint.Clear(); SelectNew.IsChecked = false; }
-        Get<TextBlock>("PageTitle").Text = page == "actions" ? "Выберите действие" : page == "confirm" ? "Продолжить чат?" :
+        Get<TextBlock>("PageTitle").Text = page == "confirm" ? "Продолжить чат?" :
             show ? "Новый провайдер" : page == "updates" ? "Обновления" :
             page == "access" ? "Ключ для /models" : page == "catalog" ? "Каталог моделей" : "Модели";
-        Show(Editor, show); Show(Save, show); Show(Get<StackPanel>("FormHeading"), !list);
-        Show(Get<StackPanel>("ListHeading"), list); Show(Refresh, list || page == "updates");
+        Show(Editor, show); Show(Save, show); Show(Get<DockPanel>("FormHeading"), !list);
+        Show(Get<Grid>("ListHeading"), list);
+        Get<Grid>("Header").Margin = new Thickness(6,6,6,list ? 6 : 5);
+        Show(Refresh, list || page == "updates");
         Show(Get<StackPanel>("Chooser"), list); Show(Get<StackPanel>("Footer"), list);
         Show(Get<StackPanel>("Updates"), page == "updates");
         ChatPage(page);
         ModelPage(page);
-        Remeasure(list ? (FrameworkElement)Get<StackPanel>("ListHeading") : Get<TextBlock>("PageTitle"));
+        if (list) SyncSelection();
+        Remeasure(Get<Grid>("Header"));
         FocusInput();
         if (InUpdates) LoadReleases();
     }
@@ -172,7 +183,6 @@ internal sealed partial class MenuView
         if (frame.op == "open") {
             Reset();
             viewId = frame.viewId; actionId = 0;
-            all = new ProviderRow[0]; ready = false; editable = false;
             Page(frame.form ? "add" : "list");
         }
         if (frame.op != null && frame.op.StartsWith("chat-", StringComparison.Ordinal)) { ReceiveChat(frame); return; }
@@ -186,18 +196,18 @@ internal sealed partial class MenuView
                 all.Where((p,i) => p.id != frame.rows[i].id || p.name != frame.rows[i].name ||
                     p.detail != frame.rows[i].detail || p.active != frame.rows[i].active || p.blocked != frame.rows[i].blocked ||
                     p.revision != frame.rows[i].revision).Any();
-            bool stale = InChat && !busy && target != null && (editable != frame.editable ||
-                !frame.rows.Any(p => p.id == target.id && p.revision == target.revision && !p.blocked));
+            bool stale = InChat && !ChatRunning && (editable != frame.editable ||
+                !frame.rows.Any(p => p.id == target.id && p.revision == target.revision && p.active == target.active && !p.blocked));
             all = frame.rows; editable = frame.editable; ready = true;
             if (stale) ChatError("Провайдер изменился. Выберите его заново.");
         }
         if (redraw) RenderRows();
-        if (frame.op == "list" || frame.op == "open" || InUpdates || InModels || InChat) return;
+        if (frame.op == "list" || frame.op == "open" || InUpdates || InModels || Confirming || ChatRunning) return;
         Busy(false);
         switch (frame.op)
         {
             case "done": close(); break;
-            case "refreshed": Message(frame.message); FocusInput(); break;
+            case "refreshed": SyncSelection(); Message(frame.message); FocusInput(); break;
             case "added": Query.Clear(); Scroller.ScrollToTop(); Page("list"); Message(frame.message); break;
             case "error":
                 if (!ready) { ready = true; RenderRows(); }
@@ -212,7 +222,7 @@ internal sealed partial class MenuView
 
     private void RefreshPage()
     {
-        if (busy || InForm || InChat) return;
+        if (busy || InForm || Confirming || asking) return;
         if (InModels) { CheckModels(); return; }
         if (InUpdates) { if (Refresh.IsEnabled) LoadReleases(); return; }
         Busy(true); Message("Обновление…"); send(new { op = "refresh" });
@@ -242,12 +252,13 @@ internal sealed partial class MenuView
         if (e.Key == KeyCode.Escape) {
             if (busy) close();
             else if (InCatalog && !InAccess && modelQuery.Text.Length > 0) { modelQuery.Clear(); modelQuery.Focus(); }
-            else if (InForm || InUpdates || InModels || InChat) GoBack();
+            else if (!OnList) GoBack();
+            else if (Get<StackPanel>("ChatActions").IsKeyboardFocusWithin) FocusControl(Query);
             else if (Query.Text.Length > 0) { Query.Clear(); Query.Focus(); }
             else close();
         }
         else if (busy) return;
-        else if (InChat) { if (!ChatKeyDown(e.Key, e.IsRepeat)) return; }
+        else if (Confirming) { if (!ChatKeyDown(e.Key, e.IsRepeat)) return; }
         else if (InForm) {
             if (e.Key != KeyCode.Enter || Keyboard.FocusedElement is Button) return;
             Submit();
@@ -256,9 +267,21 @@ internal sealed partial class MenuView
         else if (InModels) { if (!ModelKeyDown(e.Key)) return; }
         else if (InUpdates) return;
         else if (e.Key == KeyCode.F && Keyboard.Modifiers == ModifierKeys.Control) { Query.Focus(); Query.SelectAll(); }
-        else if (e.Key == KeyCode.Down || e.Key == KeyCode.Up) { Query.Focus(); MoveCursor(e.Key == KeyCode.Down ? 1 : -1); }
+        else if (e.IsRepeat && (e.Key == KeyCode.Enter || e.Key == KeyCode.Space) && FocusManager.GetFocusedElement(Window) is Button) { }
+        else if (e.Key == KeyCode.Down || e.Key == KeyCode.Up) {
+            var focused = FocusManager.GetFocusedElement(Window);
+            var row = focused as Button;
+            if (InChat && (focused == newTab || focused == newWindow || focused == continueChat || focused == useDefault ||
+                (row != null && row.DataContext == target))) ChatKeyDown(e.Key, false);
+            else { FocusControl(Query); MoveCursor(e.Key == KeyCode.Down ? 1 : -1); }
+        }
         else if (e.Key == KeyCode.Enter && FocusManager.GetFocusedElement(Window) == Query && filtered.Length > 0) {
-            InspectChat(filtered[cursor >= 0 ? cursor : 0]);
+            var row = cursor >= 0 ? filtered[cursor] : filtered.FirstOrDefault(Allowed);
+            if (row != null && !e.IsRepeat) {
+                SelectRow(row);
+                if (newTab.IsEnabled) FocusControl(newTab);
+                else FocusControl((Button)Rows.Children[Array.IndexOf(filtered,row)]);
+            }
         }
         else return;
         e.Handled = true;

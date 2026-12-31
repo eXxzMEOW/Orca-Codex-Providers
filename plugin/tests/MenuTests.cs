@@ -350,10 +350,12 @@ internal static partial class MenuTests
         menu.Receive(new Frame {op="list", editable=true, rows=demo});
         Check(ReferenceEquals(oldButton, rows.Children[0]), "Keep focus on identical refresh");
         Check(rows.Children.Count == 3, "All providers");
-        Check((string)((Button)rows.Children[0]).Tag == "active", "Active marker");
+        Check((string)((Button)rows.Children[0]).Tag == "selected" && Control<TextBlock>("DefaultName").Text == demo[0].name,
+            "Initial target and default");
         ((Button)rows.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(dismissed == 0 && menu.InChat && last.Contains("chat-inspect") && !Control<Button>("ChatDefault").IsEnabled, "Actions for current default");
-        Click("Back");
+        Check(Control<StackPanel>("Chooser").Visibility == Visibility.Visible && Control<StackPanel>("ChatActions").Visibility == Visibility.Visible,
+            "Expanded actions stay with search and providers");
         query.Text = "ROUTER .org";
         Check(rows.Children.Count == 1, "Search name and domain");
         Capture("menu-search");
@@ -417,7 +419,7 @@ internal static partial class MenuTests
         Open(false);
         Capture("menu-light");
         Check(((FrameworkElement)menu.Window.Content).DesiredSize.Height == initialHeight,"Form height cleared");
-        Check(rows.Children.Count == 3 && Control<ScrollViewer>("Scroller").ActualHeight >= 143, "Full list after reopening");
+        Check(rows.Children.Count == 3 && Control<ScrollViewer>("Scroller").ActualHeight == 3 * 31, "Full list after reopening");
         Click("Add");
         Capture("form-light");
         key.Password = sentinel;
@@ -440,6 +442,7 @@ internal static partial class MenuTests
         UpdateTests();
         CatalogTests();
         ModelTests();
+        ExpandedTests();
         ChatTests();
         menu.Window.Close();
     }
