@@ -14,9 +14,9 @@ namespace ProvidersSetup
     {
         internal const string Key = "local.codex-providers";
         internal const string Release = "2.4.0";
-        internal const string Identity = "f5995faee2554a7236bce4b29048038845332b085f21a752180132956263dcf7";
+        internal const string Identity = "21a21122bb7fda832cb1de254ea50d377003ca6932ae017a6569a6e12088fde4";
         // The original developer installation has identical runtime files plus its source and tests.
-        internal const string FullIdentity = "59bc53f5dd3a6ade052d487ca9b69198a540f1b7b368368f8acf7c3b31d721c0";
+        internal const string FullIdentity = "d0bb26115c6c2601fd6ac4937b3198091330794c83336bb130a29a42f6362124";
         // Version alone is insufficient: an older local build may contain the user's own edits.
         private static readonly Dictionary<string,string[]> Previous = new Dictionary<string,string[]> {
             { "1.0.0", new[] { "318ce52422e0273d78aa6ed3c56e36e4d6ea5e8dae9a6746320726b263994079" } },

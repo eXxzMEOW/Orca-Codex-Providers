@@ -116,9 +116,10 @@ async function emptyTurn(call, cwd, check, use) {
       await delay(80);
       const page = await call('thread/turns/list', {threadId:seedId, limit:2, itemsView:'full'});
       if (page.data?.length === 0 || page.data?.[0]?.status === 'inProgress') continue;
-      // Codex 0.180.0 can briefly report the empty seed as interrupted after
-      // the local response. Re-read only this turn, never replay the request.
-      if (accepted && emptyPage(page, turn.id, 'interrupted') && interruptedReads++ < 3) continue;
+      // Codex 0.180.0 can briefly report this empty turn as interrupted even
+      // before the local POST arrives. Poll the same turn without replaying it.
+      // A completed turn still requires the one accepted loopback request.
+      if (emptyPage(page, turn.id, 'interrupted') && interruptedReads++ < 3) continue;
       if (!accepted || !emptyPage(page, turn.id)) throw Error('thread');
       await call('thread/unsubscribe', {threadId:seedId});
       check();

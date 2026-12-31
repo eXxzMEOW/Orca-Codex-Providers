@@ -146,8 +146,8 @@ test('A seed without confirmed local routing never gets a turn or a fork',async(
   assert.equal(f.calls.some(c=>c.method.startsWith('thread/')),false);
 });
 
-test('Only a confirmed empty seed can recover from a transient interrupted status without replay',async()=>{
-  for(const mode of ['settled','last-retry','persistent','other-turn','nonempty','partial','more','error','no-request']){
+test('An empty seed may settle before or after the first poll but requires a local request and no replay',async()=>{
+  for(const mode of ['settled','late-request','last-retry','persistent','other-turn','nonempty','partial','more','error','no-request']){
     const f=fixture();let url='',starts=0,reads=0,archived=0;
     const interrupted=mode==='persistent'?Infinity:mode==='last-retry'?3:1;
     const run=(task:Function)=>task(async(method:string,p:any)=>{
@@ -159,7 +159,7 @@ test('Only a confirmed empty seed can recover from a transient interrupted statu
       if(method==='turn/start'){
         starts++;
         assert.deepEqual(p,{threadId:f.head.id,input:[]});
-        if(mode!=='no-request')await (await fetch(url,{method:'POST'})).text();
+        if(mode!=='no-request' && mode!=='late-request')await (await fetch(url,{method:'POST'})).text();
         return {turn:{id:f.turn.id}};
       }
       if(method==='thread/turns/list' && p.itemsView==='full'){
@@ -171,6 +171,10 @@ test('Only a confirmed empty seed can recover from a transient interrupted statu
           if(mode==='partial')turn.itemsView='notLoaded';
           if(mode==='more')return {data:[turn],nextCursor:'older'};
           if(mode==='error')turn.error={message:'test'};
+        }else if(p.threadId===f.head.id && mode==='late-request'){
+          // Codex may report the empty turn as interrupted before the POST arrives.
+          const response=await fetch(url,{method:'POST'});
+          assert.equal(response.status,200);await response.text();
         }
         return {data:[turn]};
       }
@@ -178,10 +182,10 @@ test('Only a confirmed empty seed can recover from a transient interrupted statu
       return f.call(method,p);
     });
     const result=await why(forkChat(run,{...await f.request(),source:undefined}));
-    const recovered=mode==='settled'||mode==='last-retry';
+    const recovered=mode==='settled'||mode==='late-request'||mode==='last-retry';
     assert.equal(result,recovered?'accepted':'thread');
     assert.equal(starts,1);assert.equal(archived,1);
-    assert.equal(reads,recovered?interrupted+1:mode==='persistent'?4:1);
+    assert.equal(reads,recovered?interrupted+1:mode==='persistent'?4:mode==='no-request'?2:1);
     assert.equal(f.calls.filter(c=>c.method==='thread/fork').length,recovered?1:0);
   }
 });
