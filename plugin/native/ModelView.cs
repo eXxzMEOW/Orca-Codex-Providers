@@ -261,12 +261,17 @@ internal sealed partial class MenuView
             if (reuse) button = (Button)modelRows.Children[i];
             else {
                 var content = new StackPanel();
-                content.Children.Add(new TextBlock { FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-                content.Children.Add(new TextBlock { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis });
+                content.Children.Add(new TextBlock { FontWeight = FontWeights.Medium, TextTrimming = TextTrimming.CharacterEllipsis });
+                content.Children.Add(new TextBlock { FontSize = 11.25, TextTrimming = TextTrimming.CharacterEllipsis });
                 var panel = new DockPanel();
-                var arrow = new TextBlock {Text = "›", FontSize = 19, Foreground = Ink("Muted"), Margin = new Thickness(6,0,0,0), VerticalAlignment = VerticalAlignment.Center};
-                DockPanel.SetDock(arrow, Dock.Right); panel.Children.Add(arrow); panel.Children.Add(content);
-                button = new Button {Content = panel, Tag = row.key, Height = 50};
+                var provider = all.FirstOrDefault(p => p.name == row.name && p.detail == row.detail);
+                var icon = provider == null ? Glyph("provider") : ProviderIcon(provider);
+                icon.Margin = new Thickness(0,0,8,0);
+                var arrow = Glyph("right");
+                arrow.Margin = new Thickness(6,0,0,0);
+                DockPanel.SetDock(arrow, Dock.Right);
+                panel.Children.Add(icon); panel.Children.Add(arrow); panel.Children.Add(content);
+                button = new Button {Content = panel, Tag = row.key, Height = 44, Padding = new Thickness(6,0,6,0)};
                 button.Click += delegate {
                     catalogId = (string)button.Tag;
                     inputError = null; Get<ScrollViewer>("NameScroll").ScrollToTop(); Page("catalog");
@@ -274,7 +279,7 @@ internal sealed partial class MenuView
                 };
                 modelRows.Children.Add(button);
             }
-            var fields = (StackPanel)((DockPanel)button.Content).Children[1];
+            var fields = (StackPanel)((DockPanel)button.Content).Children[2];
             var label = (TextBlock)fields.Children[0]; var detail = (TextBlock)fields.Children[1];
             bool failure = !String.IsNullOrEmpty(row.error);
             label.Text = row.name;

@@ -29,6 +29,25 @@ internal static partial class MenuTests
     private static T Control<T>(string id) where T : FrameworkElement { return (T)menu.Window.FindName(id); }
     private static void Click(string id) { Control<Button>(id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
     private static void Check(bool ok, string name) { if (!ok) throw new Exception(name); checks++; }
+    private static void HitButton(string id)
+    {
+        var button = Control<Button>(id);
+        var root = (FrameworkElement)menu.Window.Content;
+        var point = button.TranslatePoint(new Point(button.ActualWidth/2,button.ActualHeight/2),root);
+        // InputHitTest needs a shown window. Ignore collapsed pages in the offscreen tree.
+        DependencyObject hit = null;
+        VisualTreeHelper.HitTest(root, visual => {
+            var element = visual as UIElement;
+            return element != null && (element.Visibility != Visibility.Visible || !element.IsHitTestVisible)
+                ? HitTestFilterBehavior.ContinueSkipSelfAndChildren : HitTestFilterBehavior.Continue;
+        }, result => {
+            hit = result.VisualHit;
+            return HitTestResultBehavior.Stop;
+        }, new PointHitTestParameters(point));
+        var node = hit;
+        while (node != null && node != button) node = VisualTreeHelper.GetParent(node);
+        Check(node==button && button.IsEnabled && button.ActualHeight>=28,"Pointer target " + id + " at " + point + " size " + button.RenderSize + " enabled " + button.IsEnabled + " hit " + hit);
+    }
     private static void Capture(string id)
     {
         var root = (FrameworkElement)menu.Window.Content;
@@ -47,12 +66,29 @@ internal static partial class MenuTests
             double bottom = action.TranslatePoint(new Point(0,action.ActualHeight),root).Y;
             Check(action.ActualHeight > 0 && bottom <= h-14, "Catalog actions in viewport " + id);
         }
+        bool home = id.Contains("-home-");
+        if (home) {
+            HitButton("Settings"); HitButton("Dismiss"); HitButton("Refresh");
+            if (id.StartsWith("compact-")) HitButton("ToggleSearch");
+            else {
+                HitButton("ChatTab"); HitButton("ChatWindow"); HitButton("ChatContinue");
+                var label = Control<TextBlock>("DefaultName");
+                Check(label.ActualWidth >= 24 && label.TranslatePoint(new Point(label.ActualWidth,0),Control<Button>("Refresh")).X <= 0,"Default name fits before tools");
+            }
+        }
+        if (id.Contains("-settings-")) { HitButton("ExpandedMode"); HitButton("CompactMode"); }
+        if (id.Contains("-confirm-")) { HitButton("ChatCancel"); HitButton("ChatAccept"); }
+        if (id.Contains("-actions-")) { HitButton("ChatTab"); HitButton("ChatDefault"); }
+        if (id.Contains("-add-")) HitButton("Save");
         if (String.IsNullOrEmpty(images)) return;
-        var picture = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
-        picture.Render(root);
-        PngBitmapEncoder encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(picture));
-        using (var output = File.Create(Path.Combine(images, id + ".png"))) encoder.Save(output);
+        foreach (int dpi in home ? new[] {96,120,144,192} : new[] {96}) {
+            var picture = new RenderTargetBitmap((int)Math.Ceiling(w*dpi/96.0),(int)Math.Ceiling(h*dpi/96.0),dpi,dpi,PixelFormats.Pbgra32);
+            picture.Render(root);
+            PngBitmapEncoder encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(picture));
+            var file = id + (dpi==96 ? "" : "-"+dpi) + ".png";
+            using (var output = File.Create(Path.Combine(images,file))) encoder.Save(output);
+        }
     }
     private static void Open(bool dark)
     {
@@ -346,6 +382,10 @@ internal static partial class MenuTests
         {
             int pad = (int)Math.Round(6.0*dpi/96);
             var work = new System.Drawing.Rectangle(-1600, -160, 1600, 860);
+            foreach (int width in new[] {288,384}) {
+                var bounds = Anchor.Fit(work,-2000,900,width*dpi/96,427*dpi/96,pad);
+                Check(bounds.Width==width*dpi/96 && work.Contains(bounds),"DPI fit both layouts");
+            }
             var area = Anchor.Fit(work, -2000, 900, 340*dpi/96, 450*dpi/96, pad);
             Check(area.Bottom == work.Bottom-pad && area.Left == work.Left+pad, "Taskbar and left edge");
             area = Anchor.Fit(work, -10, -200, 400, 100, pad);

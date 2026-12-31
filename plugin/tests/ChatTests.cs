@@ -43,6 +43,13 @@ internal static partial class MenuTests
         new ProviderRow {id="north", name="Polaris · Северная лаборатория прикладных исследований", detail="north.example", revision="n"}
     };
 
+    private static MonitorState SampleMonitor()
+    {
+        return new MonitorState {minutes=10,enabled=true,rows=Array.ConvertAll(sample,
+            p => new CatalogRow {name=p.name,detail=p.detail,key=p.id,source="http",count=5}),unread=2,
+            events=new[] {new CatalogChange {provider="Atlas", unread=true,at=77,added=new[] {"Orion"},removed=new[] {"Nova"}}}};
+    }
+
     private static void ExpandedTests()
     {
         var rows = Control<StackPanel>("Rows");
@@ -51,7 +58,7 @@ internal static partial class MenuTests
             string theme = dark ? "dark" : "light";
             menu.Theme(dark);
             menu.Receive(new Frame { op="open", viewId=30, editable=true, rows=sample,
-                monitor=new MonitorState {minutes=10,enabled=true,rows=new CatalogRow[4] {new CatalogRow(),new CatalogRow(),new CatalogRow(),new CatalogRow()},unread=2} });
+                monitor=SampleMonitor() });
             ((Button)rows.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(last.Contains("chat-inspect") && last.Contains("boreal"),"Inspect recipient without switching");
             menu.Receive(new Frame {op="chat-info",viewId=30,actionId=1,info=info});
@@ -75,9 +82,18 @@ internal static partial class MenuTests
             ((Button)rows.Children[3]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             menu.Receive(new Frame {op="chat-info",viewId=30,actionId=4,info=info});
             Capture("expanded-long-"+theme);
+            Check(Control<Border>("Card").ActualHeight==439,"Long destination geometry");
             var full = Control<TextBlock>("ChatAddress");
             Check(full.Visibility==Visibility.Visible && full.Text.Contains(sample[3].name) && full.Text.Contains(sample[3].detail) && full.ActualHeight >= 32,
                 "Full long destination and address before action");
+            Click("Add"); Capture("expanded-add-"+theme); ShortPage("expanded form");
+            Click("Back"); Click("OpenModels"); Click("Catalogs");
+            Capture("expanded-models-"+theme);
+            var catalogs = Control<StackPanel>("ModelRows");
+            var card = Control<Border>("Card");
+            Check(catalogs.Children.Count==4 && catalogs.ActualHeight==176 && card.ActualHeight==347 &&
+                catalogs.TranslatePoint(new Point(),card)==new Point(10,154),"Expanded catalog size and origin " + card.RenderSize + " " + catalogs.TranslatePoint(new Point(),card));
+            ShortPage("expanded models");
         }
     }
 
@@ -87,9 +103,7 @@ internal static partial class MenuTests
         var card = Control<Border>("Card");
         var query = Control<TextBox>("Query");
         var info = new ChatInfo { project="Спектр", source="Lumen · lumen.example", conversation="7c41a5d2", canStart=true, canContinue=true };
-        var state = new MonitorState {minutes=10,enabled=true,rows=Array.ConvertAll(sample,
-            p => new CatalogRow {name=p.name,detail=p.detail,key=p.id,source="http",count=5}),unread=2,
-            events=new[] {new CatalogChange {provider="Atlas", unread=true,at=77,added=new[] {"Orion"},removed=new[] {"Nova"}}}};
+        var state = SampleMonitor();
         var open = new Frame {op="open", layout="compact", viewId=31,editable=true, rows=sample, monitor=state};
         foreach (bool dark in new[] {true,false}) {
             string theme = dark ? "dark" : "light";
@@ -172,6 +186,16 @@ internal static partial class MenuTests
         Check(menu.InChat && last.Contains("atlas"), "Open compact actions with Right");
         Press(Key.Escape);
         Check(FocusManager.GetFocusedElement(menu.Window)==rows.Children[0], "Back returns to chosen row");
+        var many = new ProviderRow[30];
+        for (int i=0;i<many.Length;i++) many[i]=new ProviderRow {id="p"+i,name="Провайдер "+i,detail="demo.example",revision="r"};
+        menu.Receive(new Frame {op="open",layout="compact",editable=true,rows=many});
+        Capture("compact-many");
+        Check(Control<ScrollViewer>("Scroller").ScrollableHeight>0,"Compact scrollable list");
+        Press(Key.Up); Press(Key.Up); Press(Key.Up);
+        Capture("compact-last");
+        Check(FocusManager.GetFocusedElement(menu.Window)==rows.Children[29] && Control<ScrollViewer>("Scroller").VerticalOffset>0,"Keyboard scrolls to last provider");
+        Click("ToggleSearch"); query.Text="missing"; Capture("compact-empty");
+        Check(rows.Children.Count==0 && Control<TextBlock>("Empty").Visibility==Visibility.Visible,"Empty compact search");
     }
 
     private static void LayoutTests()
@@ -200,6 +224,8 @@ internal static partial class MenuTests
             menu.Receive(new Frame {op="layout-error",viewId=51,layoutId=save.layoutId});
             Check(error.Visibility==Visibility.Collapsed,"Retry ignores the previous error");
             menu.Receive(new Frame {op="list",editable=true,rows=sample});
+            // Capture the selected segment, not an arbitrary intermediate animation frame.
+            ((System.Windows.Media.TranslateTransform)indicator.RenderTransform).BeginAnimation(System.Windows.Media.TranslateTransform.XProperty,null);
             Capture("compact-settings-"+theme);
             Check(card.ActualWidth==268 && Grid.GetColumn(indicator)==0 && FocusManager.GetFocusedElement(menu.Window)==Control<Button>("CompactMode"),"Compact settings and focus");
             Press(Key.Right);

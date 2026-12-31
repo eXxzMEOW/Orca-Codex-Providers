@@ -366,8 +366,8 @@
           <TextBlock Text="Сразу выбрать для новых чатов" TextWrapping="Wrap"/>
         </CheckBox>
       </StackPanel>
-      <StackPanel x:Name="Models" Margin="14,10,14,12" Visibility="Collapsed">
-        <WrapPanel x:Name="MonitorSettings">
+      <StackPanel x:Name="Models" Margin="13,0,13,16" Visibility="Collapsed">
+        <WrapPanel x:Name="MonitorSettings" MinHeight="31">
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <CheckBox x:Name="AutoPoll" Content="Авто" Style="{StaticResource Choice}" VerticalAlignment="Center" ToolTip="Проверять модели всех провайдеров автоматически"/>
             <TextBox x:Name="Minutes" Style="{StaticResource Input}" Width="53" Height="30" Margin="13,0,6,0" Padding="4,0" MaxLength="4" TextAlignment="Center" AutomationProperties.Name="Интервал проверки в минутах"/>
@@ -375,7 +375,7 @@
           </StackPanel>
           <Button x:Name="ApplyPoll" Style="{StaticResource MiniButton}" Content="Применить" Margin="8,0,0,0" Background="{DynamicResource Active}" Padding="11,2"/>
         </WrapPanel>
-        <Grid Margin="0,6,0,6">
+        <Grid Margin="0,3,0,6" MinHeight="31">
           <TextBlock x:Name="PollTime" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,98,0"/>
           <Button x:Name="CheckNow" Style="{StaticResource MiniButton}" Content="Проверить все" HorizontalAlignment="Right" ToolTip="Проверить все каталоги сейчас (F5)"/>
         </Grid>
@@ -383,11 +383,11 @@
         <Border CornerRadius="8" Background="{DynamicResource Field}" Padding="3">
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-            <Button x:Name="Catalogs" Style="{StaticResource MiniButton}" Content="Провайдеры"/>
-            <Button x:Name="Changes" Style="{StaticResource MiniButton}" Grid.Column="1" Content="Изменения"/>
+            <Button x:Name="Catalogs" Style="{StaticResource MiniButton}" Height="28" Content="Провайдеры"/>
+            <Button x:Name="Changes" Style="{StaticResource MiniButton}" Height="28" Grid.Column="1" Content="Изменения"/>
           </Grid>
         </Border>
-        <ScrollViewer x:Name="ModelScroll" Margin="-5,7,-5,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="260" Focusable="False" PanningMode="VerticalOnly">
+        <ScrollViewer x:Name="ModelScroll" Margin="-4,6,-4,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="260" Focusable="False" PanningMode="VerticalOnly">
           <StackPanel x:Name="ModelRows"/>
         </ScrollViewer>
         <Button x:Name="MarkRead" Style="{StaticResource MiniButton}" Visibility="Collapsed" Content="Отметить прочитанными" Margin="0,6,0,0" Background="{DynamicResource Active}"/>
