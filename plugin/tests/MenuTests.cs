@@ -254,6 +254,7 @@ internal static partial class MenuTests
                 removed=new[]{"Astro","main → Astro ★"},unread=true}}};
         Action update = () => menu.Receive(json.Deserialize<Frame>(json.Serialize(new {op="monitor",monitor=state})));
         var rows = Control<StackPanel>("ModelRows"); var query = Control<TextBox>("ModelQuery");
+        var changes = Control<ItemsControl>("HistoryRows");
         var minutes = Control<TextBox>("Minutes"); var auto = Control<CheckBox>("AutoPoll");
         var password = Control<PasswordBox>("ModelKey");
         Action<int> open = i => ((Button)rows.Children[i]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -261,12 +262,13 @@ internal static partial class MenuTests
         Check(Control<TextBlock>("MonitorBadge").Text.Contains("1"),"Badge on main menu"); Capture("menu-notice");
         Control<TextBox>("Query").Text="xing";
         Click("OpenModels"); Capture("changes-dark");
-        Check(menu.InModels && rows.Children.Count==1 && Control<Button>("MarkRead").Visibility==Visibility.Visible,"Unread history first");
-        var parts=((StackPanel)((Border)rows.Children[0]).Child).Children;
+        Check(menu.InModels && changes.Items.Count==1 && Control<Button>("MarkRead").Visibility==Visibility.Visible,"Unread history first");
+        var parts=((StackPanel)((Border)changes.Items[0]).Child).Children;
         Check(((TextBlock)parts[2]).Text.Contains("+  Sol") && ((TextBlock)parts[3]).Text.Contains("−  Astro"),"Full change lists");
         Click("MarkRead"); Check(last.Contains("models-read") && last.Contains(now.ToString()),"Only acknowledge the visible frame");
         state.unread=0; state.events[0].unread=false; update();
-        Check(Control<Button>("MarkRead").Visibility==Visibility.Collapsed && rows.Children.Count==1,"Keep history after acknowledgement");
+        Check(Control<Button>("MarkRead").Visibility==Visibility.Collapsed && changes.Items.Count==1 &&
+            !((TextBlock)((StackPanel)((Border)changes.Items[0]).Child).Children[1]).Text.Contains("Новое"),"Keep history after acknowledgement");
         Click("Catalogs"); Capture("models-dark");
         Check(minutes.Text=="10" && auto.IsChecked==true && rows.Children.Count==3,"Model defaults, three sources");
         var first=rows.Children[0]; minutes.Text="1441"; auto.IsChecked=false;
@@ -339,13 +341,35 @@ internal static partial class MenuTests
         Open(false);state.rows=new[]{gateway,custom,builtin}; update(); Click("OpenModels"); Capture("models-light");
         Click("Changes"); Capture("changes-light");
         state.events=new CatalogChange[0]; update(); Capture("changes-empty");
-        Check(rows.Children.Count==1 && rows.Children[0] is TextBlock,"First comparison explained");
+        Check(changes.Items.Count==1 && changes.Items[0] is TextBlock,"First comparison explained");
         Click("Catalogs"); state.message="Не удалось сохранить настройки или историю.";
         state.rows=Enumerable.Range(0,20).Select(i => new CatalogRow {key="gateway"+i, name=new string('Я',80), source="http"}).ToArray();
         update(); Capture("models-many");
         Check(Control<ScrollViewer>("ModelScroll").ScrollableHeight>0 && Control<TextBlock>("PollNotice").Text==state.message,"Small-screen scrolling and safe error");
         Click("Back"); Click("OpenUpdates"); update();
         Check(menu.InUpdates && !menu.InModels,"Monitor does not replace updates"); Click("Back");
+        foreach (var layout in new[] {"expanded","compact"}) {
+            state.unread=1; state.message=""; state.rows=new[]{gateway};
+            state.events=Enumerable.Range(0,30).Select(i=>new CatalogChange {provider="Provider "+i, at=now-i,
+                added=Enumerable.Range(0,100).Select(j=>"model-"+j).ToArray(), removed=new[]{"old-"+i}, unread=i==0}).ToArray();
+            menu.Receive(new Frame {op="open",layout=layout,editable=true,rows=demo,monitor=state});
+            if (layout=="compact") { Click("CompactModels"); Click("BrowseChanges"); } else Click("OpenModels");
+            Capture(layout+"-history-start");
+            var scroll=(ScrollViewer)changes.Template.FindName("HistoryScroll",changes);
+            var end=(Border)changes.Items[29];
+            Check(changes.Items.Count==30 && scroll.ScrollableHeight>0 && end.ActualHeight==0,"Defer offscreen history layout");
+            scroll.ScrollToEnd(); Capture(layout+"-history-end");
+            Check(end.ActualHeight>0 && scroll.VerticalOffset>0 &&
+                ((TextBlock)((StackPanel)end.Child).Children[3]).Text.Contains("old-29"),"Reach the last wrapped change");
+            state.checking=true; update(); Capture(layout+"-history-poll");
+            Check(((Border)changes.Items[29]).ActualHeight>0 && scroll.VerticalOffset>0,"Poll preserves history scroll");
+            Click("MarkRead"); Check(last.Contains("models-read") && last.Contains(now.ToString()),"Read through displayed change only");
+            state.checking=false; state.events[0].at=now+1; state.events[0].added=new[]{"new-model"}; update();
+            Click("Catalogs"); Click("Changes"); Capture(layout+"-history-new");
+            Check(scroll.VerticalOffset==0 && ((TextBlock)((StackPanel)((Border)changes.Items[0]).Child).Children[2]).Text.Contains("new-model"),
+                "Switch back to the latest catalog diff");
+            Click("MarkRead"); Check(last.Contains((now+1).ToString()),"Acknowledge new change separately");
+        }
     }
 
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);

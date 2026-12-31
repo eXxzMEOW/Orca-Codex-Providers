@@ -390,6 +390,20 @@
         <ScrollViewer x:Name="ModelScroll" Margin="-4,6,-4,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="260" Focusable="False" PanningMode="VerticalOnly">
           <StackPanel x:Name="ModelRows"/>
         </ScrollViewer>
+        <ItemsControl x:Name="HistoryRows" Visibility="Collapsed" Margin="-4,6,-4,0" MaxHeight="260"
+                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="0">
+          <ItemsControl.Template>
+            <ControlTemplate TargetType="ItemsControl">
+              <ScrollViewer x:Name="HistoryScroll" CanContentScroll="True" VerticalScrollBarVisibility="Auto"
+                            HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                <ItemsPresenter/>
+              </ScrollViewer>
+            </ControlTemplate>
+          </ItemsControl.Template>
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+        </ItemsControl>
         <Button x:Name="MarkRead" Style="{StaticResource MiniButton}" Visibility="Collapsed" Content="Отметить прочитанными" Margin="0,6,0,0" Background="{DynamicResource Active}"/>
       </StackPanel>
       <StackPanel x:Name="CatalogDetail" Margin="15,8,15,13" Visibility="Collapsed">

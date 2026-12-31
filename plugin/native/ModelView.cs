@@ -47,6 +47,7 @@ internal sealed partial class MenuView
 {
     private MonitorState monitor;
     private StackPanel modelRows;
+    private ItemsControl historyRows;
     private ScrollViewer modelScroll;
     private TextBox minutes, modelQuery;
     private PasswordBox modelKey;
@@ -62,6 +63,7 @@ internal sealed partial class MenuView
     private void InitModels()
     {
         modelRows = Get<StackPanel>("ModelRows"); modelScroll = Get<ScrollViewer>("ModelScroll");
+        historyRows = Get<ItemsControl>("HistoryRows");
         autoPoll = Get<CheckBox>("AutoPoll"); minutes = Get<TextBox>("Minutes");
         modelQuery = Get<TextBox>("ModelQuery"); modelKey = Get<PasswordBox>("ModelKey");
         Get<Button>("OpenModels").Click += delegate { OpenModels(monitor != null && monitor.unread > 0); };
@@ -86,13 +88,21 @@ internal sealed partial class MenuView
     private void OpenModels(bool changes)
     {
         history = changes;
-        modelScroll.ScrollToTop(); Page("models");
+        ResetScroll(); Page("models");
+    }
+
+    private void ResetScroll()
+    {
+        if (!history) { modelScroll.ScrollToTop(); return; }
+        var scroll = historyRows.Template.FindName("HistoryScroll", historyRows) as ScrollViewer;
+        if (scroll != null) scroll.ScrollToTop();
     }
 
     private void ResetModels()
     {
         monitor = null; catalogId = inputError = null; history = false;
         modelKey.Clear(); modelQuery.Clear(); modelRows.Children.Clear();
+        historyRows.Items.Clear();
         Get<TextBlock>("ModelNames").Text = Get<TextBlock>("MonitorBadge").Text = "";
         Get<TextBlock>("CompactBadge").Text = Get<TextBlock>("ChangeCount").Text = Get<TextBlock>("CompactInterval").Text = "";
         Show(Get<FrameworkElement>("CompactDot"),false);
@@ -144,7 +154,7 @@ internal sealed partial class MenuView
     private void SwitchTab(bool changes)
     {
         if (history == changes) return;
-        history = changes; modelScroll.ScrollToTop(); RenderMonitor();
+        history = changes; ResetScroll(); RenderMonitor();
     }
 
     private void CheckModels()
@@ -237,13 +247,21 @@ internal sealed partial class MenuView
         Get<Button>("Catalogs").Background = history ? Brushes.Transparent : Ink("Active");
         Get<Button>("Catalogs").Foreground = Ink(history ? "Muted" : "Accent");
         Show(Get<Button>("MarkRead"), history && monitor.unread > 0);
-        modelScroll.Focusable = history;
+        Show(modelScroll,!history); Show(historyRows,history);
         if (history) {
-            modelRows.Children.Clear();
-            foreach (var item in monitor.events) modelRows.Children.Add(ChangeRow(item));
-        } else RenderCatalogRows();
+            // Measure wrapped diffs only in the viewport. A single event may span many screens.
+            historyRows.Items.Clear();
+            foreach (var item in monitor.events) historyRows.Items.Add(ChangeRow(item));
+            if (historyRows.Items.Count == 0) historyRows.Items.Add(new TextBlock {
+                Text = "Изменений пока нет. Первый успешный ответ станет основой для сравнения.",
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(7,10,7,10), Foreground = Ink("Muted")
+            });
+            Remeasure(historyRows);
+            return;
+        }
+        RenderCatalogRows();
         if (modelRows.Children.Count == 0) modelRows.Children.Add(new TextBlock {
-            Text = history ? "Изменений пока нет. Первый успешный ответ станет основой для сравнения." : "Список провайдеров недоступен. Нажмите «Проверить все».",
+            Text = "Список провайдеров недоступен. Нажмите «Проверить все».",
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(7,10,7,10), Foreground = Ink("Muted")
         });
         Remeasure(modelRows);
