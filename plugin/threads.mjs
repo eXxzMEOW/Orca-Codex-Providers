@@ -66,9 +66,9 @@ export async function readHead(call, cwd, threadId, expected) {
   return {threadId, turnId:turn.id, provider:thread.modelProvider, parent:thread.forkedFromId, model:thread.model};
 }
 
-function emptyPage(page, turnId) {
+function emptyPage(page, turnId, status = 'completed') {
   const turn = page?.data?.[0];
-  return !page?.nextCursor && page?.data?.length === 1 && turn?.id === turnId && turn.status === 'completed' &&
+  return !page?.nextCursor && page?.data?.length === 1 && turn?.id === turnId && turn.status === status &&
     !turn.error && turn.itemsView === 'full' && Array.isArray(turn.items) && turn.items.length === 0;
 }
 
@@ -111,10 +111,14 @@ async function emptyTurn(call, cwd, check, use) {
     const {turn} = await call('turn/start', {threadId:seedId, input:[]});
     if (!uuid(turn?.id)) throw Error('thread');
     const end = Date.now() + 6000;
+    let interruptedReads = 0;
     while (Date.now() < end) {
       await delay(80);
       const page = await call('thread/turns/list', {threadId:seedId, limit:2, itemsView:'full'});
       if (page.data?.length === 0 || page.data?.[0]?.status === 'inProgress') continue;
+      // Codex 0.180.0 can briefly report the empty seed as interrupted after
+      // the local response. Re-read only this turn, never replay the request.
+      if (accepted && emptyPage(page, turn.id, 'interrupted') && interruptedReads++ < 3) continue;
       if (!accepted || !emptyPage(page, turn.id)) throw Error('thread');
       await call('thread/unsubscribe', {threadId:seedId});
       check();

@@ -91,8 +91,10 @@ test('A new config revision, profile change, cancellation or a busy source preve
   assert.equal(await why(forkChat(f.run,request)),'chatBusy');
   f.head.status.type='notLoaded';f.turn.status='inProgress';
   assert.equal(await why(forkChat(f.run,request)),'chatBusy');
-  f.turn.status='failed';
-  assert.equal(await why(forkChat(f.run,request)),'thread');
+  for(const status of ['failed','interrupted']){
+    f.turn.status=status;
+    assert.equal(await why(forkChat(f.run,request)),'thread');
+  }
   f.turn.status='completed'; f.turn.id=randomUUID();
   assert.equal(await why(forkChat(f.run,request)),'thread');
   f.turn.id=f.source.turnId;f.head.cwd='C:\\other';
@@ -142,6 +144,46 @@ test('A seed without confirmed local routing never gets a turn or a fork',async(
   });
   assert.equal(await why(forkChat(run,{...await f.request(),source:undefined})),'thread');
   assert.equal(f.calls.some(c=>c.method.startsWith('thread/')),false);
+});
+
+test('Only a confirmed empty seed can recover from a transient interrupted status without replay',async()=>{
+  for(const mode of ['settled','last-retry','persistent','other-turn','nonempty','partial','more','error','no-request']){
+    const f=fixture();let url='',starts=0,reads=0,archived=0;
+    const interrupted=mode==='persistent'?Infinity:mode==='last-retry'?3:1;
+    const run=(task:Function)=>task(async(method:string,p:any)=>{
+      if(method==='thread/start'){
+        url=p.config['model_providers.'+p.modelProvider].base_url+'/responses';
+        f.head.modelProvider=p.modelProvider;
+        return {thread:{...f.head,historyMode:'paginated',turns:[]},model:'demo',modelProvider:p.modelProvider};
+      }
+      if(method==='turn/start'){
+        starts++;
+        assert.deepEqual(p,{threadId:f.head.id,input:[]});
+        if(mode!=='no-request')await (await fetch(url,{method:'POST'})).text();
+        return {turn:{id:f.turn.id}};
+      }
+      if(method==='thread/turns/list' && p.itemsView==='full'){
+        const turn={...f.turn,itemsView:'full'};
+        if(p.threadId===f.head.id && ++reads<=interrupted){
+          turn.status='interrupted';
+          if(mode==='other-turn')turn.id=randomUUID();
+          if(mode==='nonempty')turn.items=[{type:'agentMessage'}];
+          if(mode==='partial')turn.itemsView='notLoaded';
+          if(mode==='more')return {data:[turn],nextCursor:'older'};
+          if(mode==='error')turn.error={message:'test'};
+        }
+        return {data:[turn]};
+      }
+      if(method==='thread/archive'){assert.equal(p.threadId,f.head.id);archived++;return {};}
+      return f.call(method,p);
+    });
+    const result=await why(forkChat(run,{...await f.request(),source:undefined}));
+    const recovered=mode==='settled'||mode==='last-retry';
+    assert.equal(result,recovered?'accepted':'thread');
+    assert.equal(starts,1);assert.equal(archived,1);
+    assert.equal(reads,recovered?interrupted+1:mode==='persistent'?4:1);
+    assert.equal(f.calls.filter(c=>c.method==='thread/fork').length,recovered?1:0);
+  }
 });
 
 test('One-use handler rejects other requests and a nonempty turn is never carried into a chat',async()=>{

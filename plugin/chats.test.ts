@@ -225,6 +225,7 @@ test('Bound window, tab, instance, publication, history and address are rechecke
     (f:any)=>{f.history.backgroundTasks={state:'monitoring'};},(f:any)=>{f.history.actionablePromptIds.push('ask');},
     (f:any)=>{f.tabs.tabGroups.push({...f.group});},(f:any)=>{f.main.kind='unknown';},
     (f:any)=>{f.fault.profile='different';},(f:any)=>{f.history.epoch=undefined;},
+    (f:any)=>{f.history.latestTurn.turn.outcome='failure';},
     (f:any)=>{f.history.latestTurn.turn.turnId=randomUUID();},(f:any)=>{f.history.fence++;},
     (f:any)=>{f.list.data[1].baseUrl+='/other';},(f:any)=>{f.fault.unsupported=true;}
   ]){
@@ -251,6 +252,64 @@ test('No host or no unique local owner leaves the existing default action availa
   }
   const timed=await captureChat(()=>new Promise(()=>{}),10);
   assert.equal(timed.error,'host');
+});
+
+test('A focused window in a different project invalidates consent even with a matching group ID',async()=>{
+  const f=lab(), workspaceKey='other::C:/private-root/Other';
+  const other={kind:'tab',windowKey:'other',focused:false,live:true,
+    view:{activeWorkspace:{hostId:'local',workspaceKey},split:{activeGroupId:f.group.id}},
+    claims:[{kind:'group',hostId:'local',workspaceKey,groupId:f.group.id}]};
+  f.windows.push(other);
+  const frame=await f.open();
+  assert.equal(frame.info.canContinue,true);assert.equal(frame.info.conversation,f.sessionId.slice(-8));
+  const challenge=f.consent();f.main.focused=false;other.focused=true;
+  f.emit('chat-run',{action:'continue',challenge});await f.worker.idle();
+  assert.equal(f.frames.at(-1).op,'chat-error');
+  assert.equal(f.count('thread/fork')+f.count('agentSession.create')+f.count('modelProvider/default/set'),0);
+  f.worker.dispose();
+});
+
+test('A busy tab with lost focus needs a new opening and never offers stale history',async()=>{
+  const f=lab();
+  f.tabs.tabs[0].chatStatus.state='working'; // History still describes the previous success.
+  f.main.focused=false;
+  f.windows.push({...f.main,windowKey:'second',kind:'tab',view:{activeWorkspace:{hostId:'local',workspaceKey:'other'}}});
+  const unbound=await f.open();
+  assert.equal(unbound.info.canStart,false);assert.equal(unbound.info.canContinue,false);
+  assert.equal(unbound.info.project,undefined);assert.equal(unbound.info.reason.includes('окно и вкладку'),true);
+  const row=f.frames[0].rows.find((r:any)=>r.id==='beta');
+  const inspect=async(viewId:number,actionId:number)=>{
+    f.emit('chat-inspect',{viewId,actionId,id:row.id,revision:row.revision});await f.worker.idle();
+    return f.frames.at(-1).info;
+  };
+  f.main.focused=true;
+  assert.equal((await inspect(1,2)).canStart,false);
+  f.emit('dismissed');f.commands['choose-provider']();await f.worker.idle();
+  const busy=await inspect(2,1);
+  assert.equal(busy.project,'Project');assert.equal(busy.canStart,true);assert.equal(busy.canContinue,false);
+  assert.equal(busy.reason.includes('Дождитесь'),true);assert.equal(busy.source,undefined);
+  f.emit('chat-confirm',{viewId:2});f.emit('chat-run',{viewId:2,action:'continue'});await f.worker.idle();
+  assert.equal(f.count('agentSession.history')+f.count('thread/read')+f.count('thread/fork'),0);
+  assert.equal(f.count('agentSession.create')+f.count('modelProvider/default/set'),0);
+  f.worker.dispose();
+});
+
+test('A failed turn needs a later success and fresh inspection before sharing history',async()=>{
+  const f=lab();f.history.latestTurn.turn={turnId:randomUUID(),state:'completed',outcome:'failure'};
+  const failed=await f.open();
+  assert.equal(failed.info.canContinue,false);assert.equal(failed.info.canStart,true);
+  assert.equal(failed.info.source,undefined);assert.equal(f.count('thread/read'),0);
+  f.history.latestTurn.turn={turnId:f.turnId,state:'completed',outcome:'success'};f.history.fence++;
+  f.emit('chat-confirm');f.emit('chat-run',{action:'continue'});await f.worker.idle();
+  assert.equal(f.count('thread/fork')+f.count('agentSession.create'),0);
+  const beta=f.frames[0].rows.find((row:any)=>row.id==='beta');
+  f.emit('chat-inspect',{actionId:2,id:beta.id,revision:beta.revision});await f.worker.idle();
+  assert.equal(f.frames.at(-1).info.canContinue,true);
+  f.emit('chat-confirm',{actionId:2});const challenge=f.frames.at(-1).challenge;
+  f.emit('chat-run',{actionId:2,action:'continue',challenge});await f.worker.idle();
+  assert.equal(f.frames.at(-1).op,'chat-done');assert.equal(f.count('thread/fork'),1);
+  assert.equal(f.calls.find(c=>c.method==='thread/fork').p.lastTurnId,f.turnId);
+  assert.equal(f.count('modelProvider/default/set'),0);f.worker.dispose();
 });
 
 test('A busy chat cannot be continued while a new tab or window is independent',async()=>{
